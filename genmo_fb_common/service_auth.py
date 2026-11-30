@@ -17,6 +17,17 @@ Calling side:
 
 The token is kept in this process and fetched again a minute before it expires.
 
+A token for another audience (COM-043): identity-service gives a client a token for an audience
+other than the default `genmo-services` only when the client's entry lists it. The bank adapter
+wants `bank-adapter`, so a token meant for it is useless at every other service:
+
+    get_service_token(audience="bank-adapter")
+    bank_adapter_token()      # the same, plus the fixed developer token (see below)
+
+`bank_adapter_token()` returns BANK_ADAPTER_SERVICE_TOKEN (a fixed token for a developer's machine,
+for the adapter's static verifier) when it is set and ENVIRONMENT is not "production"; otherwise
+it asks identity-service for a `bank-adapter` token. ENVIRONMENT defaults to "local".
+
 Receiving side, on internal endpoints only (`/api/v1/internal/...`, which JwtAuthMiddleware
 leaves alone):
     authentication_classes = [ServiceTokenAuthentication]
@@ -27,6 +38,7 @@ A call without a service token, or with a user's token, gets 401; a service toke
 the scope gets 403.
 """
 
+import os
 import threading
 import time
 from dataclasses import dataclass
@@ -59,51 +71,56 @@ class ServiceTokenUnavailableError(Exception):
     """identity-service did not give this service a token (wrong credentials, or down)."""
 
 
+class ServiceTokenNotConfiguredError(ServiceTokenUnavailableError):
+    """This service has no credentials (SERVICE_CLIENT_ID, SERVICE_CLIENT_SECRET): a setup error."""
+
+
 # --- calling side ---------------------------------------------------------------------
 
 
 class _TokenCache:
+    """One kept token per audience (None is the default audience)."""
+
     def __init__(self):
         self._lock = threading.Lock()
         self.clear()
 
     def clear(self):
-        self._token: Optional[str] = None
-        self._expires_at = 0.0
+        self._kept: dict = {}
 
-    def get(self) -> str:
+    def get(self, audience: Optional[str] = None) -> str:
         with self._lock:
-            if self._token and time.monotonic() < self._expires_at:
-                return self._token
-            token, lifetime = _fetch_token()
-            self._token = token
-            self._expires_at = time.monotonic() + max(
-                lifetime - REFRESH_BEFORE_SECONDS, 0
+            kept = self._kept.get(audience)
+            if kept and time.monotonic() < kept[1]:
+                return kept[0]
+            token, lifetime = _fetch_token(audience)
+            self._kept[audience] = (
+                token,
+                time.monotonic() + max(lifetime - REFRESH_BEFORE_SECONDS, 0),
             )
             return token
 
 
-def _fetch_token():
+def _fetch_token(audience: Optional[str] = None):
     client_id = getattr(settings, "SERVICE_CLIENT_ID", "")
     secret = getattr(settings, "SERVICE_CLIENT_SECRET", "")
     if not client_id or not secret:
-        raise ServiceTokenUnavailableError(
+        raise ServiceTokenNotConfiguredError(
             "SERVICE_CLIENT_ID and SERVICE_CLIENT_SECRET are not set"
         )
     url = (
         getattr(settings, "IDENTITY_SERVICE_URL", "http://identity-service:8001")
         + TOKEN_PATH
     )
+    data = {
+        "grant_type": "client_credentials",
+        "client_id": client_id,
+        "client_secret": secret,
+    }
+    if audience:
+        data["audience"] = audience
     try:
-        response = httpx.post(
-            url,
-            data={
-                "grant_type": "client_credentials",
-                "client_id": client_id,
-                "client_secret": secret,
-            },
-            timeout=REQUEST_TIMEOUT,
-        )
+        response = httpx.post(url, data=data, timeout=REQUEST_TIMEOUT)
     except httpx.HTTPError as exc:
         raise ServiceTokenUnavailableError(
             f"identity-service unreachable: {exc}"
@@ -121,9 +138,32 @@ def _fetch_token():
 _cache = _TokenCache()
 
 
-def get_service_token() -> str:
-    """This service's token, fetched once and kept until shortly before it expires."""
-    return _cache.get()
+def get_service_token(audience: Optional[str] = None) -> str:
+    """
+    This service's token, fetched once and kept until shortly before it expires.
+
+    `audience` asks for a token for another audience (identity-service refuses it, and the
+    call raises ServiceTokenUnavailableError, unless this service's client lists it).
+    """
+    return _cache.get(audience or None)
+
+
+def bank_adapter_token() -> str:
+    """
+    The service token to send to the bank adapter.
+
+    A fixed BANK_ADAPTER_SERVICE_TOKEN (a developer's machine, the adapter's static verifier) is
+    used only where ENVIRONMENT is not "production"; everywhere else the token is a
+    `bank-adapter` token from identity-service, kept and renewed like any service token.
+    """
+    fixed = getattr(settings, "BANK_ADAPTER_SERVICE_TOKEN", "")
+    environment = getattr(settings, "ENVIRONMENT", None) or os.environ.get(
+        "ENVIRONMENT", "local"
+    )
+    if fixed and environment != "production":
+        return fixed
+    audience = getattr(settings, "BANK_ADAPTER_TOKEN_AUDIENCE", "") or "bank-adapter"
+    return get_service_token(audience=audience)
 
 
 def clear_service_token_cache() -> None:

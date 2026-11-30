@@ -275,8 +275,20 @@ from genmo_fb_common.service_auth import get_service_token
 client = TransferServiceClient(auth_token=get_service_token())  # fetched once, kept
 ```
 
-Settings: `SERVICE_CLIENT_ID`, `SERVICE_CLIENT_SECRET`, `IDENTITY_SERVICE_URL`. The
-receiving view:
+Settings: `SERVICE_CLIENT_ID`, `SERVICE_CLIENT_SECRET`, `IDENTITY_SERVICE_URL`.
+
+A token for another audience: `get_service_token(audience="bank-adapter")`. Identity-service
+gives it only to a client whose `SERVICE_CLIENTS` entry lists that audience; otherwise the call
+raises `ServiceTokenUnavailableError`. For the bank adapter use `bank_adapter_token()`: it returns
+`BANK_ADAPTER_SERVICE_TOKEN` (a fixed token for a developer's machine) when it is set and
+`ENVIRONMENT` is not `production`, and otherwise a `bank-adapter` token from identity-service
+(audience from `BANK_ADAPTER_TOKEN_AUDIENCE`, default `bank-adapter`), kept and renewed a
+minute before it expires. A service with no `SERVICE_CLIENT_ID` or `SERVICE_CLIENT_SECRET` gets
+`ServiceTokenNotConfiguredError` (a setup error, a kind of `ServiceTokenUnavailableError`); one
+whose identity-service cannot be reached or refuses it gets the plain
+`ServiceTokenUnavailableError`.
+
+The receiving view:
 
 ```python
 from genmo_fb_common.service_auth import HasServiceScope, ServiceTokenAuthentication
