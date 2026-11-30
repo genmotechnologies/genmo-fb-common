@@ -18,7 +18,9 @@ from genmo_fb_common.jwt_auth import InvalidTokenError, JwtAuthMiddleware
 from genmo_fb_common.service_auth import (
     HasServiceScope,
     ServiceTokenAuthentication,
+    ServiceTokenNotConfiguredError,
     ServiceTokenUnavailableError,
+    bank_adapter_token,
     clear_service_token_cache,
     get_service_token,
     verify_service_token,
@@ -64,6 +66,93 @@ def identity_answer(token="tok-1", expires_in=300, status=200):
     return response
 
 
+class TestATokenForAnotherAudience:
+    """COM-043: the bank adapter wants its own audience, not `genmo-services`."""
+
+    @override_settings(**CREDENTIALS)
+    def test_the_audience_is_asked_for(self):
+        with patch.object(
+            service_auth.httpx, "post", return_value=identity_answer("for-adapter")
+        ) as post:
+            assert get_service_token(audience="bank-adapter") == "for-adapter"
+
+        assert post.call_args[1]["data"]["audience"] == "bank-adapter"
+
+    @override_settings(**CREDENTIALS)
+    def test_the_default_asks_for_no_audience(self):
+        with patch.object(
+            service_auth.httpx, "post", return_value=identity_answer()
+        ) as post:
+            get_service_token()
+
+        assert "audience" not in post.call_args[1]["data"]
+
+    @override_settings(**CREDENTIALS)
+    def test_each_audience_has_its_own_kept_token(self):
+        answers = [identity_answer("default"), identity_answer("adapter")]
+        with patch.object(service_auth.httpx, "post", side_effect=answers) as post:
+            assert get_service_token() == "default"
+            assert get_service_token(audience="bank-adapter") == "adapter"
+            assert get_service_token() == "default"
+            assert get_service_token(audience="bank-adapter") == "adapter"
+
+        assert post.call_count == 2
+
+    @override_settings(**CREDENTIALS)
+    def test_an_audience_the_client_may_not_have_is_unavailable(self):
+        refused = identity_answer(status=400)
+        with patch.object(service_auth.httpx, "post", return_value=refused):
+            with pytest.raises(ServiceTokenUnavailableError):
+                get_service_token(audience="bank-adapter")
+
+
+class TestBankAdapterToken:
+    @override_settings(
+        BANK_ADAPTER_SERVICE_TOKEN="dev-token-x", ENVIRONMENT="local", **CREDENTIALS
+    )
+    def test_the_fixed_token_is_used_on_a_developers_machine(self):
+        with patch.object(service_auth.httpx, "post") as post:
+            assert bank_adapter_token() == "dev-token-x"
+
+        post.assert_not_called()
+
+    @override_settings(
+        BANK_ADAPTER_SERVICE_TOKEN="dev-token-x",
+        ENVIRONMENT="production",
+        **CREDENTIALS,
+    )
+    def test_the_fixed_token_is_never_used_in_production(self):
+        with patch.object(
+            service_auth.httpx, "post", return_value=identity_answer("signed")
+        ) as post:
+            assert bank_adapter_token() == "signed"
+
+        assert post.call_args[1]["data"]["audience"] == "bank-adapter"
+
+    @override_settings(ENVIRONMENT="production", **CREDENTIALS)
+    def test_without_a_fixed_token_identity_is_asked(self):
+        with patch.object(
+            service_auth.httpx, "post", return_value=identity_answer("signed")
+        ):
+            assert bank_adapter_token() == "signed"
+
+    @override_settings(
+        BANK_ADAPTER_TOKEN_AUDIENCE="adapter-b", ENVIRONMENT="staging", **CREDENTIALS
+    )
+    def test_the_audience_can_be_set(self):
+        with patch.object(
+            service_auth.httpx, "post", return_value=identity_answer()
+        ) as post:
+            bank_adapter_token()
+
+        assert post.call_args[1]["data"]["audience"] == "adapter-b"
+
+    @override_settings(ENVIRONMENT="production")
+    def test_in_production_without_credentials_there_is_no_token(self):
+        with pytest.raises(ServiceTokenUnavailableError):
+            bank_adapter_token()
+
+
 class TestGettingAToken:
     @override_settings(IDENTITY_SERVICE_URL="http://identity:8001", **CREDENTIALS)
     def test_asks_identity_service_with_this_services_credentials(self):
@@ -100,6 +189,20 @@ class TestGettingAToken:
     def test_without_credentials_there_is_none(self):
         with pytest.raises(ServiceTokenUnavailableError):
             get_service_token()
+
+    def test_missing_credentials_are_told_apart_from_identity_being_down(self):
+        with pytest.raises(ServiceTokenNotConfiguredError):
+            get_service_token()
+
+    @override_settings(**CREDENTIALS)
+    def test_identity_down_is_not_a_setup_error(self):
+        with patch.object(
+            service_auth.httpx, "post", side_effect=httpx.ConnectError("down")
+        ):
+            with pytest.raises(ServiceTokenUnavailableError) as exc:
+                get_service_token()
+
+        assert not isinstance(exc.value, ServiceTokenNotConfiguredError)
 
     @override_settings(**CREDENTIALS)
     def test_refused_credentials(self):
