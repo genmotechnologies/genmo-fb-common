@@ -14,6 +14,11 @@ MESSAGES = Messages(
             "fr": "Le jeton d'accès n'est pas valide.",
             "ar": "رمز الوصول غير صالح.",
         },
+        "token.session_ended": {
+            "en": "This session has ended. Please sign in again.",
+            "fr": "Cette session est terminée. Veuillez vous reconnecter.",
+            "ar": "انتهت هذه الجلسة. يرجى تسجيل الدخول مرة أخرى.",
+        },
         "token.unavailable": {
             "en": "Sign-in can't be checked right now. Please try again.",
             "fr": "La connexion ne peut pas être vérifiée pour le moment. Veuillez réessayer.",

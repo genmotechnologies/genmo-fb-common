@@ -13,6 +13,7 @@ INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.auth",
     "genmo_fb_common.outbox",
+    "genmo_fb_common.session_revocation",
     "tests",
 ]
 
