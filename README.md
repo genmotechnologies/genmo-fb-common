@@ -5,7 +5,7 @@ Shared library for GenMo Family Banking platform. This is a pip-installable Pyth
 ## Installation
 ```bash
 # From GitHub (recommended for services). Always pin a release tag, never main.
-pip install git+https://github.com/genmotechnologies/genmo-fb-common.git@v1.4.1
+pip install git+https://github.com/genmotechnologies/genmo-fb-common.git@v1.5.0
 
 # For local development (editable mode)
 pip install -e /path/to/genmo-fb-common
@@ -199,11 +199,39 @@ family-service through the ownership helpers above.
 | request goes on, no caller | no `Authorization: Bearer` header (views answer 401 themselves) |
 | `401 INVALID_TOKEN` | tampered, expired, wrong issuer or audience, not an access token, not RS256 |
 | `503 AUTH_UNAVAILABLE` | the key set can't be fetched and none is held: nothing can be checked |
+| `401 SESSION_ENDED` | the token is genuine but its session ended (needs the consumer below) |
 
 A token is trusted until it expires (15 minutes by default, identity-service's
-`ACCESS_TOKEN_MINUTES`). A session ended at identity-service is not noticed before then:
-shorten that setting, or add a revocation check, if an immediate logout matters.
-`verify_access_token(token) gives the claims outside a request.
+`ACCESS_TOKEN_MINUTES`) unless the service runs the session-revocation consumer below.
+`verify_access_token(token)` gives the claims outside a request.
+
+#### Sessions that end (COM-045)
+identity-service publishes `user.session.ended` whenever a session ends (sign-out, revoke,
+expiry, a reused refresh token). With the consumer running, the middleware refuses the tokens
+of that session at once instead of after the 15 minutes:
+
+```python
+INSTALLED_APPS += ["genmo_fb_common.session_revocation"]   # no tables
+```
+
+```bash
+python manage.py consume_session_revocations --queue account-service.session-revocations
+```
+
+Run it as its own process, one queue per service (the queue is bound to `user.session.ended`
+only). The consumer keeps the session id in the cache for the token life (plus
+`JWT_LEEWAY_SECONDS`); the middleware reads it once per request after the token checks out,
+and does not call identity-service. The consumer and the web workers must share the cache
+(Redis, not the in-memory cache).
+
+| Setting | Default |
+|---|---|
+| `GENMO_SESSION_REVOCATION` | `True`; `False` skips the check in the middleware |
+| `GENMO_REVOCATION_CACHE` | `"default"`, the cache alias that holds the ended sessions |
+| `GENMO_ACCESS_TOKEN_SECONDS` | `900`, identity-service's `ACCESS_TOKEN_MINUTES` in seconds |
+
+If the cache can't be read the request goes on (the old 15-minute limit applies for that
+moment); if the consumer is down the events wait in its queue and are applied when it is back.
 
 ## Updating genmo-fb-common
 

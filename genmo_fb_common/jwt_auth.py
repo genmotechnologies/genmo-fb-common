@@ -36,9 +36,13 @@ Answers:
     no Authorization header   the request goes on with no caller (views answer 401 themselves)
     401 INVALID_TOKEN         tampered, expired, wrong issuer or audience, not an access token
     503 AUTH_UNAVAILABLE      the key set could not be fetched and none is held (fail closed)
+    401 SESSION_ENDED       the token is genuine but its session ended at identity-service
+                              (needs `consume_session_revocations`, see session_revocation)
 
-Known limit: a token is trusted until it expires (15 minutes). A session ended or refreshed at
-identity-service is not noticed here before then.
+Known limit: a token is trusted until it expires (15 minutes) unless the service runs the
+session-revocation consumer (COM-045): then a session that ended at identity-service is refused
+at once. Without the consumer, or while the cache cannot be read, an ended session is noticed
+only when its token expires.
 """
 
 import threading
@@ -54,6 +58,7 @@ from django.utils.functional import SimpleLazyObject
 
 from .messages import MESSAGES
 from .ownership import get_family_context
+from .session_revocation import is_ended
 
 logger = structlog.get_logger(__name__)
 
@@ -240,6 +245,10 @@ class JwtAuthMiddleware:
                 "AUTH_UNAVAILABLE",
                 MESSAGES.text("token.unavailable"),
             )
+
+        if is_ended(claims["sid"]):
+            logger.info("token_refused", reason="session ended", sid=claims["sid"])
+            return _refuse(401, "SESSION_ENDED", MESSAGES.text("token.session_ended"))
 
         request.bank_customer_id = claims["sub"]
         request.bank_id = claims.get("bank_id")
