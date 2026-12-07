@@ -24,13 +24,14 @@ APPROVE_ONLY = {
 NONE = {name: False for name in ALL}
 
 
-def member(mid, bank_id, role, permissions):
+def member(mid, bank_id, role, permissions, age=None):
     return {
         "id": mid,
         "bank_customer_id": bank_id,
         "role": role,
         "permissions": permissions,
         "family_role": "holder",
+        "age": age,  # FA-04: whole years, null when the date of birth is not known
         "first_name": "x",
     }
 
@@ -41,7 +42,7 @@ FAMILY_A = {
     "members": [
         member("m-rashid", "RASHID", "parent", ALL),
         member("m-samina", "SAMINA", "parent", APPROVE_ONLY),
-        member("m-aisha", "AISHA", "child", NONE),
+        member("m-aisha", "AISHA", "child", NONE, age=9),
         member("m-sara", "SARA", "child", NONE),
         member("m-invited", None, "child", NONE),  # invited child without a bank id yet
     ],

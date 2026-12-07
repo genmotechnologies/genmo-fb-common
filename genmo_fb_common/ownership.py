@@ -70,6 +70,9 @@ class FamilyMember:
     bank_customer_id: Optional[str]
     role: str  # "parent" or "child"
     permissions: Optional[dict] = None
+    age: Optional[int] = (
+        None  # whole years (FA-04); None when the date of birth is not known
+    )
 
     @property
     def is_child(self) -> bool:
@@ -181,6 +184,7 @@ def _parse(answer, caller_bank_customer_id) -> FamilyContext:
             ),
             role=str(m.get("role") or "").lower(),
             permissions=m.get("permissions"),
+            age=m.get("age"),
         )
         for m in family.get("members") or []
     )
