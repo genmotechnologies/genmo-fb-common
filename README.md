@@ -5,7 +5,7 @@ Shared library for GenMo Family Banking platform. This is a pip-installable Pyth
 ## Installation
 ```bash
 # From GitHub (recommended for services). Always pin a release tag, never main.
-pip install git+https://github.com/genmotechnologies/genmo-fb-common.git@v1.5.0
+pip install git+https://github.com/genmotechnologies/genmo-fb-common.git@v1.6.0
 
 # For local development (editable mode)
 pip install -e /path/to/genmo-fb-common
@@ -150,7 +150,7 @@ from genmo_fb_common.ownership import (
 
 child = ensure_self_or_own_child(request, bank_customer_id=child_id)  # None when it's the caller
 ensure_parent_permission(request, "approve")  # FA-06: approve, limits_and_cards, send_money
-family = get_family_context(request)  # family_id, role, permissions, members, children
+family = get_family_context(request)  # family_id, role, permissions, members (each with role, permissions, age), children
 ```
 
 DRF permission classes (`genmo_fb_common.permissions`): `IsParent`, `IsChild`,

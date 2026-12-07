@@ -56,6 +56,20 @@ class TestTheFamilyContext:
         assert family_service.call_count == 1
         assert context.own_child(bank_customer_id="SARA").member_id == "m-sara"
 
+    def test_a_member_has_the_age_family_service_reports(self):
+        # FA-04: family-service sends each member's age; services filter content by it
+        context = get_family_context(request_as("RASHID"))
+        assert context.member(bank_customer_id="AISHA").age == 9
+
+    def test_a_member_whose_age_is_not_known_has_none(self):
+        context = get_family_context(request_as("RASHID"))
+        assert context.member(bank_customer_id="SARA").age is None
+
+    def test_the_age_survives_the_cache(self):
+        get_family_context(request_as("RASHID"))
+        cached = get_family_context(request_as("RASHID"))  # from the cache this time
+        assert cached.member(bank_customer_id="AISHA").age == 9
+
     def test_a_caller_without_a_family_has_an_empty_context(self):
         assert get_family_context(request_as("STRANGER")) == EMPTY
 
