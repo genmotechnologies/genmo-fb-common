@@ -250,3 +250,21 @@ def test_gamification_events_say_whose_progress_it_is(event_type):
     with pytest.raises(schemas.EventSchemaError):
         schemas.example_event(event_type, family_id="None")
     schemas.example_event(event_type, family_id=None)
+
+
+def test_a_certificate_event_names_the_learner_and_the_module():
+    # learning-service issues one certificate per learner and module (COM-049)
+    assert "learning.certificate.issued" in TYPES
+    schema = schemas.get_schema("learning.certificate.issued")
+    assert schema["source_service"] == "learning-service"
+    assert set(schema["data"]["required"]) == {
+        "topic_id",
+        "bank_customer_id",
+        "family_id",
+        "audience",
+        "issued_at",
+    }
+    # a learner outside a family has a null family, never the text "None"
+    schemas.example_event("learning.certificate.issued", family_id=None)
+    with pytest.raises(schemas.EventSchemaError):
+        schemas.example_event("learning.certificate.issued", family_id="None")
