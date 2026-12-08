@@ -1,0 +1,54 @@
+{
+  "event_type": "learning.certificate.issued",
+  "version": 1,
+  "source_service": "learning-service",
+  "description": "A learner finished every lesson of a module and was issued its certificate (once per learner and module).",
+  "data": {
+    "type": "object",
+    "required": [
+      "topic_id",
+      "bank_customer_id",
+      "family_id",
+      "audience",
+      "issued_at"
+    ],
+    "properties": {
+      "topic_id": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
+      },
+      "bank_customer_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "family_id": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
+      },
+      "audience": {
+        "type": "string",
+        "enum": [
+          "child",
+          "adult"
+        ]
+      },
+      "issued_at": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "additionalProperties": false
+  },
+  "examples": [
+    {
+      "topic_id": "0b3e5f0a-2c41-4d0e-9a8b-5b2f6c7d8e90",
+      "bank_customer_id": "CUST-C1",
+      "family_id": "12345678-1234-5678-1234-567812345678",
+      "audience": "child",
+      "issued_at": "2026-11-19T10:00:00+00:00"
+    }
+  ]
+}
