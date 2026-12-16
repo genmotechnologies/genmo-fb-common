@@ -198,6 +198,15 @@ class TestLogScan:
         assert self.kinds(f"Authorization: Bearer {logs.MASK}") == []
         assert self.kinds("pin=null") == []
 
+    def test_a_header_a_proxy_has_already_masked_passes(self):
+        # Caddy (the local tls-proxy) writes headers as {"Authorization": ["REDACTED"]}
+        line = '{"headers": {"Authorization": ["REDACTED"], "Cookie": ["REDACTED"]}}'
+        assert self.kinds(line) == []
+
+    def test_a_header_value_in_a_list_is_still_found(self):
+        line = '{"headers": {"Authorization": ["Basic dXNlcjpwYXNz"]}}'
+        assert self.kinds(line) != []
+
     def test_an_ordinary_log_passes(self):
         line = json.dumps(
             {

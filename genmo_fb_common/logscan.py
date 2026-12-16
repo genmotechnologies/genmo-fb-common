@@ -34,6 +34,9 @@ _KEY_VALUE = re.compile(
 
 
 _BEARER_MASKED = re.compile(r"(?i)(?:bearer|basic)\s+\[REDACTED\]")
+# A proxy in front of the services (Caddy, the local tls-proxy) masks a header on its own,
+# as {"Authorization": ["REDACTED"]}: that value is masked too
+_PROXY_MASKED = re.compile(r'\[\s*"REDACTED"\s*\]')
 
 
 @dataclass(frozen=True)
@@ -59,7 +62,7 @@ def scan_line(text: str) -> Iterator[str]:
     if _PHONE.search(text):
         yield "phone number"
     # `Authorization: Bearer [REDACTED]` is masked: the scheme word is not the secret
-    masked_auth = _BEARER_MASKED.sub(MASK, text)
+    masked_auth = _PROXY_MASKED.sub(MASK, _BEARER_MASKED.sub(MASK, text))
     for key, value in _KEY_VALUE.findall(masked_auth):
         if is_sensitive_key(key) and value not in (MASK, "null", "None", "none"):
             yield f"unmasked value under '{key}'"
