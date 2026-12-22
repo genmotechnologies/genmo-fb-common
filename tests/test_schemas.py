@@ -268,3 +268,17 @@ def test_a_certificate_event_names_the_learner_and_the_module():
     schemas.example_event("learning.certificate.issued", family_id=None)
     with pytest.raises(schemas.EventSchemaError):
         schemas.example_event("learning.certificate.issued", family_id="None")
+
+
+def test_a_planned_budget_alert_names_the_budget_and_its_days():
+    # budgeting-service warns about a budget the teen planned (weekly, trip, other)
+    assert "budget.planned.threshold.reached" in TYPES
+    schema = schemas.get_schema("budget.planned.threshold.reached")
+    assert schema["source_service"] == "budgeting-service"
+    required = set(schema["data"]["required"])
+    assert {"budget_name", "budget_kind", "counting_from", "counting_to"} <= required
+    schemas.example_event("budget.planned.threshold.reached", family_id=None)
+    with pytest.raises(schemas.EventSchemaError):
+        schemas.example_event("budget.planned.threshold.reached", budget_kind="monthly")
+    with pytest.raises(schemas.EventSchemaError):
+        schemas.example_event("budget.planned.threshold.reached", budget_name="")
