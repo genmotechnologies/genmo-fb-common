@@ -282,3 +282,22 @@ def test_a_planned_budget_alert_names_the_budget_and_its_days():
         schemas.example_event("budget.planned.threshold.reached", budget_kind="monthly")
     with pytest.raises(schemas.EventSchemaError):
         schemas.example_event("budget.planned.threshold.reached", budget_name="")
+
+
+def test_a_chore_reminder_says_who_is_reminded_and_why():
+    # chores-service: a parent's remind button or the scheduled reminder (CHR-047)
+    assert "chore.instance.reminder" in TYPES
+    schema = schemas.get_schema("chore.instance.reminder")
+    assert schema["source_service"] == "chores-service"
+    schemas.example_event(
+        "chore.instance.reminder",
+        trigger="scheduled",
+        reminded_by_bank_customer_id=None,
+        due_at=None,
+    )
+    with pytest.raises(schemas.EventSchemaError):
+        schemas.example_event("chore.instance.reminder", trigger="later")
+    with pytest.raises(schemas.EventSchemaError):
+        schemas.example_event(
+            "chore.instance.reminder", assigned_to_bank_customer_id=""
+        )

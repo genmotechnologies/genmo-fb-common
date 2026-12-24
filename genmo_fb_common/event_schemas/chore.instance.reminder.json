@@ -1,0 +1,72 @@
+{
+  "event_type": "chore.instance.reminder",
+  "version": 1,
+  "source_service": "chores-service",
+  "description": "The child is reminded of a chore: a parent pressed remind (trigger parent, with who) or the scheduled reminder fired (trigger scheduled, nobody named).",
+  "data": {
+    "type": "object",
+    "required": [
+      "instance_id",
+      "chore_id",
+      "chore_title",
+      "family_id",
+      "assigned_to_bank_customer_id",
+      "due_at",
+      "trigger",
+      "reminded_by_bank_customer_id"
+    ],
+    "properties": {
+      "instance_id": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
+      },
+      "chore_id": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
+      },
+      "chore_title": {
+        "type": "string"
+      },
+      "family_id": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
+      },
+      "assigned_to_bank_customer_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "due_at": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "trigger": {
+        "type": "string",
+        "enum": [
+          "parent",
+          "scheduled"
+        ]
+      },
+      "reminded_by_bank_customer_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "additionalProperties": false
+  },
+  "examples": [
+    {
+      "instance_id": "6f1b6c64-6d38-4f9e-8e60-0f1f1b0e8f11",
+      "chore_id": "6f1b6c64-6d38-4f9e-8e60-0f1f1b0e8f11",
+      "chore_title": "example",
+      "family_id": "6f1b6c64-6d38-4f9e-8e60-0f1f1b0e8f11",
+      "assigned_to_bank_customer_id": "CUST-C1",
+      "due_at": "2026-12-24T18:00:00+00:00",
+      "trigger": "parent",
+      "reminded_by_bank_customer_id": "CUST-P1"
+    }
+  ]
+}
