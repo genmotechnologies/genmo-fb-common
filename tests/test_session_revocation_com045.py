@@ -186,7 +186,7 @@ class TestTheConsumer:
         connection.channel.return_value = channel
         return connection, channel
 
-    def test_listens_on_its_queue_for_this_event_only(self):
+    def test_listens_on_its_queue_for_ended_sessions_and_family_changes(self):
         connection, channel = self._channel([ended_event().to_json()])
 
         consumer.run(
@@ -196,11 +196,19 @@ class TestTheConsumer:
         channel.queue_declare.assert_called_once_with(
             queue="account-service.session-revocations", durable=True
         )
-        channel.queue_bind.assert_called_once_with(
-            queue="account-service.session-revocations",
-            exchange="genmo.events",
-            routing_key="user.session.ended",
-        )
+        assert [c.kwargs for c in channel.queue_bind.call_args_list] == [
+            {
+                "queue": "account-service.session-revocations",
+                "exchange": "genmo.events",
+                "routing_key": key,
+            }
+            for key in (
+                "user.session.ended",
+                "family.created",
+                "family.deleted",
+                "family.member.#",
+            )
+        ]
         connection.close.assert_called_once()
 
     def test_acknowledges_a_message_it_applied(self):
