@@ -13,6 +13,8 @@ A schema is a JSON file in `genmo_fb_common/event_schemas/<event_type>.json`:
       "examples": [ { ...a valid `data` block... } ]
     }
 
+An event two services publish names the second in `"other_sources": [...]`.
+
 Publishers validate what they send (`validate`, or `publish_event` / `enqueue_event`, which
 do it for them). Consumers test themselves against `example_event` and read only fields the
 schema declares. Changing a field is a change to the file, so it is reviewed once, here.
@@ -93,9 +95,10 @@ def validate(event: dict) -> None:
     if missing:
         raise EventSchemaError(f"envelope is missing {', '.join(missing)}")
     schema = get_schema(event["event_type"])
-    if event["source_service"] != schema["source_service"]:
+    sources = [schema["source_service"], *schema.get("other_sources", [])]
+    if event["source_service"] not in sources:
         raise EventSchemaError(
-            f"{event['event_type']} is published by {schema['source_service']}, "
+            f"{event['event_type']} is published by {' and '.join(sources)}, "
             f"not {event['source_service']}"
         )
     if event["version"] != schema["version"]:

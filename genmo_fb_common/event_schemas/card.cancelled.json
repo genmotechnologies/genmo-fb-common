@@ -1,0 +1,93 @@
+{
+  "event_type": "card.cancelled",
+  "version": 1,
+  "source_service": "card-service",
+  "description": "A card was cancelled for good, e.g. replaced after a loss (CA-04); it can't be used again.",
+  "data": {
+    "type": "object",
+    "required": [
+      "card_id",
+      "bank_card_id",
+      "family_id",
+      "child_member_id",
+      "child_bank_customer_id",
+      "status",
+      "cancelled_by_bank_customer_id",
+      "cancelled_reason",
+      "cancelled_at",
+      "replaced_by_card_id"
+    ],
+    "properties": {
+      "card_id": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
+      },
+      "bank_card_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "family_id": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
+      },
+      "child_member_id": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
+      },
+      "child_bank_customer_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "active",
+          "blocked",
+          "cancelled"
+        ]
+      },
+      "cancelled_by_bank_customer_id": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1
+      },
+      "cancelled_reason": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "cancelled_at": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?$"
+      },
+      "replaced_by_card_id": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
+      }
+    },
+    "additionalProperties": false
+  },
+  "examples": [
+    {
+      "card_id": "6f1b6c64-6d38-4f9e-8e60-0f1f1b0e8f11",
+      "bank_card_id": "BANK-CARD-1",
+      "family_id": "6f1b6c64-6d38-4f9e-8e60-0f1f1b0e8f11",
+      "child_member_id": "6f1b6c64-6d38-4f9e-8e60-0f1f1b0e8f11",
+      "child_bank_customer_id": "CUST-C1",
+      "status": "cancelled",
+      "cancelled_by_bank_customer_id": "CUST-P1",
+      "cancelled_reason": "lost",
+      "cancelled_at": "2026-10-22T09:30:00Z",
+      "replaced_by_card_id": "0b8a4d9e-3f0a-4a55-9f0e-5d2c7a1b6c22"
+    }
+  ]
+}

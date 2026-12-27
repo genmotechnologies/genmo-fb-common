@@ -5,7 +5,7 @@ Shared library for GenMo Family Banking platform. This is a pip-installable Pyth
 ## Installation
 ```bash
 # From GitHub (recommended for services). Always pin a release tag, never main.
-pip install git+https://github.com/genmotechnologies/genmo-fb-common.git@v1.10.0
+pip install git+https://github.com/genmotechnologies/genmo-fb-common.git@v1.11.0
 
 # For local development (editable mode)
 pip install -e /path/to/genmo-fb-common
@@ -219,7 +219,7 @@ python manage.py consume_session_revocations --queue account-service.session-rev
 ```
 
 Run it as its own process, one queue per service (the queue is bound to `user.session.ended`
-only). The consumer keeps the session id in the cache for the token life (plus
+and to the family changes below, nothing else). The consumer keeps the session id in the cache for the token life (plus
 `JWT_LEEWAY_SECONDS`); the middleware reads it once per request after the token checks out,
 and does not call identity-service. The consumer and the web workers must share the cache
 (Redis, not the in-memory cache).
@@ -232,6 +232,14 @@ and does not call identity-service. The consumer and the web workers must share 
 
 If the cache can't be read the request goes on (the old 15-minute limit applies for that
 moment); if the consumer is down the events wait in its queue and are applied when it is back.
+
+#### Families that change (G-028)
+What family-service answered about a caller (role, permissions, children) is remembered for 60
+seconds. The same consumer hears `family.member.added`, `.updated` and `.removed`,
+`family.created` and `family.deleted`, and the remembered answers of that family are no longer
+used: a permission the holder takes away stops working at once. `ownership` does this by
+itself; a service with a family cache of its own keeps it through
+`genmo_fb_common.family_cache` (`now`, `get`, `put`). With the consumer down the 60 seconds apply.
 
 ## Updating genmo-fb-common
 
