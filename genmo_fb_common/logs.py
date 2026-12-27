@@ -9,7 +9,8 @@ did, and it works two ways:
   `password`, `secret`, `cvv` and similar names is replaced whatever it holds;
 * by content: a card number (13 to 19 digits that pass the Luhn check), a JWT, a
   `Bearer ...` credential or an international phone number (`+` and 8 to 15 digits) inside
-  any string, a message or an error text included, is replaced.
+  any string, a message or an error text included, is replaced, and so is the customer id
+  in the address of a call (`/customers/<id>/...`, `?bank_customer_id=<id>`).
 
 A Django service that logs with `logging.getLogger` opts in in its settings:
 
@@ -77,6 +78,11 @@ _PHONE = re.compile(r"(?<![\w+])\+\d[\d\s().-]{6,17}\d(?!\d)")
 _KEY_VALUE = re.compile(
     r"""(["']?([A-Za-z][\w-]{1,40})["']?\s*[:=]\s*["']?)(\[REDACTED\]|[^\s,"'}\]]+)"""
 )
+# G-218: a call's address is logged by this library's client, by httpx (every request, at
+# INFO) and in the text of its errors. `/customers/validate/` is a route, not a person.
+_CUSTOMER_IN_PATH = re.compile(r"""(/customers/)(?!validate\b)[^/\s?#"']+""")
+_CUSTOMER_IN_QUERY = re.compile(r"""([?&]\w*customer_id=)[^&\s#"']+""")
+
 _NOT_A_VALUE = {MASK, "null", "None", "none", "bearer", "Bearer", "basic", "Basic"}
 
 
@@ -115,12 +121,15 @@ def _mask_card(match: "re.Match") -> str:
 def scrub(text: str) -> str:
     """
     The text with every card number, JWT, bearer credential and phone number masked, and
-    the value after a sensitive key (`pin=1234`, `"otp": "123456"`).
+    the value after a sensitive key (`pin=1234`, `"otp": "123456"`), and the customer id in
+    a call's address.
     """
     text = _JWT.sub(MASK, text)
     text = _BEARER.sub(lambda m: f"{m.group(1)} {MASK}", text)
     text = _CARD.sub(_mask_card, text)
     text = _PHONE.sub(MASK, text)
+    text = _CUSTOMER_IN_PATH.sub(rf"\1{MASK}", text)
+    text = _CUSTOMER_IN_QUERY.sub(rf"\1{MASK}", text)
     return _KEY_VALUE.sub(_mask_key_value, text)
 
 

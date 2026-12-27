@@ -8,6 +8,7 @@ import pytest
 import structlog
 
 from genmo_fb_common import logs, logscan
+from genmo_fb_common.logs import MASK, scrub
 
 CARD = "4111 1111 1111 1111"  # a published test card number: Luhn-valid
 CARD_PLAIN = "4111111111111111"
@@ -266,3 +267,29 @@ class TestKeyValueInText:
         line = 'File "views.py", line 9\\n    publish(rule, auth_token=token)'
         assert list(logscan.scan([logs.scrub(line)])) == []
         assert list(logscan.scan([line])) != []
+
+
+@pytest.mark.parametrize(
+    "text, kept",
+    [
+        (
+            "Client error '404 Not Found' for url "
+            "'http://family:8002/api/v1/internal/customers/CUST-C1/parents/'",
+            "/parents/",
+        ),
+        (
+            'HTTP Request: GET http://a/customers/CUST-C1/accounts/ "HTTP/1.1 200"',
+            "200",
+        ),
+        ("http://a/limits/?page=2&child_bank_customer_id=CUST-C1&x=1", "&x=1"),
+    ],
+)
+def test_the_customer_id_in_an_address_is_masked(text, kept):
+    """G-218: what the client, httpx and an httpx error write about a call."""
+    assert "CUST-C1" not in scrub(text)
+    assert MASK in scrub(text) and kept in scrub(text)
+
+
+def test_a_route_without_a_customer_id_stays_readable():
+    text = "POST http://a/api/v1/bank/customers/validate/ 200"
+    assert scrub(text) == text
