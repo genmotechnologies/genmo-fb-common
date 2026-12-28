@@ -9,7 +9,7 @@ family comes from family-service, asked with the caller's own token:
 
 That one answer carries the caller's role and FA-06 permissions and every member of the family,
 so every check below costs at most that one call per request (memoised on the request, cached
-for 60 seconds per token). Asking about oneself needs no call at all.
+for 60 seconds per token, or until the family changes: see family_cache). Asking about oneself needs no call at all.
 
 Answers:
     403 NOT_YOUR_CHILD             somebody who is not the caller's own child
@@ -31,16 +31,15 @@ from typing import Optional
 import httpx
 import structlog
 from django.conf import settings
-from django.core.cache import cache
 from rest_framework import status
 from rest_framework.exceptions import APIException, NotAuthenticated, PermissionDenied
 
+from . import family_cache
 from .messages import MESSAGES, LocalisedDetail
 
 logger = structlog.get_logger(__name__)
 
 FAMILY_PERMISSIONS = ("view_children", "approve", "limits_and_cards", "send_money")
-CACHE_TTL = 60  # seconds, as the family cache of the caller's token
 REQUEST_TIMEOUT = 5.0
 _REQUEST_ATTR = "_genmo_family_context"
 
@@ -202,16 +201,18 @@ def _parse(answer, caller_bank_customer_id) -> FamilyContext:
 
 def fetch_family_context(token: str, caller_bank_customer_id: str) -> FamilyContext:
     """
-    The caller's family from family-service (one call, cached 60 s per token).
+    The caller's family from family-service (one call, cached 60 s per token or
+    until the family changes).
     A refused token or no family is an empty context; family-service unreachable or failing
     raises FamilyUnavailable (503) and is not cached.
     """
     cache_key = (
         f"genmo_family_context:{hashlib.sha256(token.encode()).hexdigest()[:32]}"
     )
-    cached = cache.get(cache_key)
+    cached = family_cache.get(cache_key, caller_bank_customer_id)
     if cached is not None:
         return FamilyContext.from_cache(cached)
+    asked_at = family_cache.now()
 
     base_url = getattr(settings, "FAMILY_SERVICE_URL", "http://family-service:8002")
     try:
@@ -232,7 +233,13 @@ def fetch_family_context(token: str, caller_bank_customer_id: str) -> FamilyCont
     else:
         context = _parse(response.json(), caller_bank_customer_id)
 
-    cache.set(cache_key, context.to_cache(), CACHE_TTL)
+    family_cache.put(
+        cache_key,
+        context.to_cache(),
+        caller_bank_customer_id,
+        context.family_id,
+        asked_at,
+    )
     return context
 
 

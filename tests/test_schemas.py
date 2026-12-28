@@ -301,3 +301,20 @@ def test_a_chore_reminder_says_who_is_reminded_and_why():
         schemas.example_event(
             "chore.instance.reminder", assigned_to_bank_customer_id=""
         )
+
+
+def test_an_event_two_services_publish_is_valid_from_both_and_no_third():
+    """G-060 / G-062: the channel switches live in limits-service, a card's screen in
+    card-service; both say card.controls.updated."""
+    event = schemas.example_event("card.controls.updated")
+    for source in ("card-service", "limits-service"):
+        schemas.validate({**event, "source_service": source})
+    with pytest.raises(schemas.EventSchemaError, match="card-service and limits-serv"):
+        schemas.validate({**event, "source_service": "transfer-service"})
+
+
+def test_a_channel_change_names_no_card():
+    schemas.validate_data(
+        "card.controls.updated",
+        schemas.get_schema("card.controls.updated")["examples"][1],
+    )

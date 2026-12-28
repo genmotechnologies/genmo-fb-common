@@ -12,6 +12,9 @@ event into a refusal:
     2. `JwtAuthMiddleware` asks the cache (`is_ended`) after it verified the token and answers
        401 SESSION_ENDED. One cache read per request; identity-service is not called.
 
+The same process also hears that a family changed, and makes the service forget what it
+remembered of that family (genmo_fb_common.family_cache, G-028).
+
 Set up, per service:
     INSTALLED_APPS += ["genmo_fb_common.session_revocation"]
     run `python manage.py consume_session_revocations --queue <service>.session-revocations`

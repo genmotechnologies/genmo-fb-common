@@ -2,7 +2,10 @@
   "event_type": "card.controls.updated",
   "version": 1,
   "source_service": "card-service",
-  "description": "A parent changed where and how much the card can be used.",
+  "other_sources": [
+    "limits-service"
+  ],
+  "description": "A parent changed where and how much the child can pay. From limits-service (the channel switches): no card, and only the channels that changed. From card-service (a card's controls screen): the card, with all its controls.",
   "data": {
     "type": "object",
     "required": [
@@ -15,7 +18,10 @@
     ],
     "properties": {
       "card_id": {
-        "type": "string",
+        "type": [
+          "string",
+          "null"
+        ],
         "pattern": "^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
       },
       "bank_card_id": {
@@ -41,15 +47,11 @@
       },
       "controls": {
         "type": "object",
-        "required": [
-          "online_transactions_enabled",
-          "atm_withdrawals_enabled",
-          "contactless_enabled",
-          "international_enabled",
-          "daily_spending_limit",
-          "per_transaction_limit"
-        ],
+        "minProperties": 1,
         "properties": {
+          "pos_payments_enabled": {
+            "type": "boolean"
+          },
           "online_transactions_enabled": {
             "type": "boolean"
           },
@@ -59,7 +61,10 @@
           "contactless_enabled": {
             "type": "boolean"
           },
-          "international_enabled": {
+          "qr_payments_enabled": {
+            "type": "boolean"
+          },
+          "p2p_transfers_enabled": {
             "type": "boolean"
           },
           "daily_spending_limit": {
@@ -90,12 +95,24 @@
       "child_bank_customer_id": "CUST-C1",
       "updated_by_bank_customer_id": "CUST-P1",
       "controls": {
+        "pos_payments_enabled": true,
         "online_transactions_enabled": true,
         "atm_withdrawals_enabled": false,
         "contactless_enabled": true,
-        "international_enabled": false,
+        "qr_payments_enabled": true,
+        "p2p_transfers_enabled": true,
         "daily_spending_limit": "200.00",
         "per_transaction_limit": null
+      }
+    },
+    {
+      "card_id": null,
+      "bank_card_id": null,
+      "family_id": "6f1b6c64-6d38-4f9e-8e60-0f1f1b0e8f11",
+      "child_bank_customer_id": "CUST-C1",
+      "updated_by_bank_customer_id": "CUST-P1",
+      "controls": {
+        "qr_payments_enabled": false
       }
     }
   ]
