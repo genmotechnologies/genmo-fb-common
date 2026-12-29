@@ -38,6 +38,8 @@ Answers:
     503 AUTH_UNAVAILABLE      the key set could not be fetched and none is held (fail closed)
     401 SESSION_ENDED       the token is genuine but its session ended at identity-service
                               (needs `consume_session_revocations`, see session_revocation)
+    401 TOKEN_REPLACED      the token is genuine but a refresh replaced it (G-021): use the
+                              new one (needs the same consumer)
 
 Known limit: a token is trusted until it expires (15 minutes) unless the service runs the
 session-revocation consumer (COM-045): then a session that ended at identity-service is refused
@@ -58,7 +60,7 @@ from django.utils.functional import SimpleLazyObject
 
 from .messages import MESSAGES
 from .ownership import get_family_context
-from .session_revocation import is_ended
+from .session_revocation import ENDED, refusal
 
 logger = structlog.get_logger(__name__)
 
@@ -234,8 +236,9 @@ class JwtAuthMiddleware:
         if not auth_header.startswith("Bearer "):
             return self.get_response(request)
 
+        token = auth_header[7:].strip()
         try:
-            claims = verify_access_token(auth_header[7:].strip())
+            claims = verify_access_token(token)
         except InvalidTokenError as exc:
             logger.info("token_refused", reason=str(exc))
             return _refuse(401, "INVALID_TOKEN", MESSAGES.text("token.invalid"))
@@ -246,9 +249,14 @@ class JwtAuthMiddleware:
                 MESSAGES.text("token.unavailable"),
             )
 
-        if is_ended(claims["sid"]):
-            logger.info("token_refused", reason="session ended", sid=claims["sid"])
-            return _refuse(401, "SESSION_ENDED", MESSAGES.text("token.session_ended"))
+        refused = refusal(claims["sid"], token)
+        if refused:
+            logger.info("token_refused", reason=refused, sid=claims["sid"])
+            if refused == ENDED:
+                return _refuse(
+                    401, "SESSION_ENDED", MESSAGES.text("token.session_ended")
+                )
+            return _refuse(401, "TOKEN_REPLACED", MESSAGES.text("token.replaced"))
 
         request.bank_customer_id = claims["sub"]
         request.bank_id = claims.get("bank_id")

@@ -19,6 +19,11 @@ MESSAGES = Messages(
             "fr": "Cette session est terminée. Veuillez vous reconnecter.",
             "ar": "انتهت هذه الجلسة. يرجى تسجيل الدخول مرة أخرى.",
         },
+        "token.replaced": {
+            "en": "This access token was replaced by a newer one.",
+            "fr": "Ce jeton d'accès a été remplacé par un plus récent.",
+            "ar": "تم استبدال رمز الوصول هذا برمز أحدث.",
+        },
         "token.unavailable": {
             "en": "Sign-in can't be checked right now. Please try again.",
             "fr": "La connexion ne peut pas être vérifiée pour le moment. Veuillez réessayer.",

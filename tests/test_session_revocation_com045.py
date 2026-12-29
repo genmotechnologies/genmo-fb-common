@@ -193,9 +193,10 @@ class TestTheConsumer:
             "account-service.session-revocations", max_messages=1, connection=connection
         )
 
-        channel.queue_declare.assert_called_once_with(
-            queue="account-service.session-revocations", durable=True
-        )
+        assert [c.kwargs for c in channel.queue_declare.call_args_list] == [
+            {"queue": "account-service.session-revocations", "durable": True},
+            {"queue": "account-service.session-revocations.dead", "durable": True},
+        ]
         assert [c.kwargs for c in channel.queue_bind.call_args_list] == [
             {
                 "queue": "account-service.session-revocations",
@@ -204,6 +205,7 @@ class TestTheConsumer:
             }
             for key in (
                 "user.session.ended",
+                "user.session.refreshed",
                 "family.created",
                 "family.deleted",
                 "family.member.#",
@@ -219,15 +221,17 @@ class TestTheConsumer:
         channel.basic_ack.assert_called_once_with(1)
         assert session_revocation.is_ended(SESSION) is True
 
-    def test_refuses_a_message_that_is_not_an_event_without_a_retry(self):
+    def test_keeps_a_message_that_is_not_an_event_without_a_retry(self):
         connection, channel = self._channel([b"not json"])
 
-        consumer.run("q", max_messages=1, connection=connection)
+        with patch("genmo_fb_common.consumers.keep_dead") as keep:
+            consumer.run("q", max_messages=1, connection=connection)
 
-        channel.basic_nack.assert_called_once_with(1, requeue=False)
-        channel.basic_ack.assert_not_called()
+        assert keep.call_args.args[:2] == ("q", b"not json")
+        channel.basic_ack.assert_called_once_with(delivery_tag=1)
+        channel.basic_nack.assert_not_called()
 
-    def test_refuses_an_ended_event_with_no_session_id_without_a_retry(self):
+    def test_keeps_an_ended_event_with_no_session_id_without_a_retry(self):
         bad = events.EventPayload(
             event_type="user.session.ended",
             source_service="identity-service",
@@ -235,10 +239,14 @@ class TestTheConsumer:
         ).to_json()
         connection, channel = self._channel([bad])
 
-        with override_settings(GENMO_EVENT_SCHEMA_ENFORCEMENT="off"):
+        with (
+            override_settings(GENMO_EVENT_SCHEMA_ENFORCEMENT="off"),
+            patch("genmo_fb_common.consumers.keep_dead") as keep,
+        ):
             consumer.run("q", max_messages=1, connection=connection)
 
-        channel.basic_nack.assert_called_once_with(1, requeue=False)
+        keep.assert_called_once()
+        channel.basic_ack.assert_called_once_with(delivery_tag=1)
 
     def test_a_cache_that_cannot_be_written_stops_it_and_leaves_the_message_unacknowledged(
         self,
@@ -260,3 +268,77 @@ class TestTheConsumer:
             )
 
         run.assert_called_once_with("x.session-revocations")
+
+
+def refreshed_event(token, refreshed_at=None):
+    return events.EventPayload(
+        event_type="user.session.refreshed",
+        source_service="identity-service",
+        data={
+            "session_id": SESSION,
+            "bank_customer_id": "CUST-1",
+            "replaced_token_hash": session_revocation.token_hash(token),
+            "refreshed_at": (refreshed_at or datetime.now(timezone.utc)).isoformat(),
+        },
+    )
+
+
+class TestARefreshedToken:
+    """G-021: a refresh ends the access token it replaces, and only that one."""
+
+    def test_the_old_token_is_refused_and_the_new_one_is_not(self, identity, key):
+        old, new = key.token(), key.token()
+        assert consumer.process_body(refreshed_event(old).to_json()) is True
+
+        _, response, reached = call(old)
+        assert response.status_code == 401 and not reached
+        assert json.loads(response.content)["error"]["code"] == "TOKEN_REPLACED"
+        assert response["WWW-Authenticate"] == "Bearer"
+
+        _, response, reached = call(new)
+        assert response.status_code == 200 and reached
+
+    def test_an_ended_session_is_said_first(self, identity, key):
+        token = key.token()
+        session_revocation.mark_ended("session-1")
+        consumer.process_body(refreshed_event(token).to_json())
+
+        _, response, _ = call(token)
+
+        assert json.loads(response.content)["error"]["code"] == "SESSION_ENDED"
+
+    def test_one_that_expired_by_now_is_not_stored(self):
+        long_ago = datetime.now(timezone.utc) - timedelta(hours=1)
+
+        assert consumer.process_body(refreshed_event("t", long_ago).to_json()) is False
+        assert session_revocation.refusal(SESSION, "t") is None
+
+    def test_costs_one_cache_read(self):
+        with patch.object(session_revocation, "_cache") as fake:
+            fake.return_value.get_many.return_value = {}
+            assert session_revocation.refusal(SESSION, "t") is None
+
+        assert fake.return_value.get_many.call_count == 1
+        assert not fake.return_value.get.called
+
+    def test_the_gateway_reads_the_same_two_keys_in_its_own_trip(self):
+        consumer.process_body(refreshed_event("old").to_json())
+        session_revocation.mark_ended("over")
+
+        ended, replaced = session_revocation.cache_keys("over", "old")
+        found = session_revocation._cache().get_many([ended, replaced])
+        assert set(found) == {ended, replaced}
+        live = session_revocation.cache_keys(SESSION, "new")
+        assert session_revocation._cache().get_many(live) == {}
+
+    def test_the_token_itself_is_never_the_key(self):
+        with patch.object(session_revocation, "_cache") as fake:
+            session_revocation.refusal(SESSION, "secret-token")
+
+        assert "secret-token" not in str(fake.return_value.get_many.call_args)
+
+    @override_settings(GENMO_SESSION_REVOCATION=False)
+    def test_can_be_switched_off(self):
+        consumer.process_body(refreshed_event("t").to_json())
+
+        assert session_revocation.refusal(SESSION, "t") is None

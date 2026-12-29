@@ -273,6 +273,10 @@ and does not call identity-service. The consumer and the web workers must share 
 If the cache can't be read the request goes on (the old 15-minute limit applies for that
 moment); if the consumer is down the events wait in its queue and are applied when it is back.
 
+A refresh replaces the access token (G-021): identity-service publishes
+`user.session.refreshed` with the SHA-256 of the old token, the same consumer keeps it, and the
+middleware answers `401 TOKEN_REPLACED` for that one token. Nothing to set up.
+
 #### Families that change (G-028)
 What family-service answered about a caller (role, permissions, children) is remembered for 60
 seconds. The same consumer hears `family.member.added`, `.updated` and `.removed`,
