@@ -113,3 +113,27 @@ def test_the_family_context_is_asked_again_after_a_change(
     family_cache.mark_changed("fam-a")
     get_family_context(request_as("RASHID"))
     assert family_service.call_count == 2
+
+
+def test_while_the_cache_is_away_family_service_is_asked(monkeypatch):
+    """G-050: Redis being down is neither "no family" nor "family-service is away"."""
+
+    def down(*args, **kwargs):
+        raise ConnectionError("redis")
+
+    for name in ("get", "get_many", "set"):
+        monkeypatch.setattr(family_cache.cache, name, down)
+
+    remember()
+    assert family_cache.get("k", "CUST-P2") is None
+
+
+def test_a_change_that_cannot_be_noted_is_not_swallowed(monkeypatch):
+    """The consumer has to see it, to get the event again."""
+
+    def down(*args, **kwargs):
+        raise ConnectionError("redis")
+
+    monkeypatch.setattr(family_cache.cache, "set_many", down)
+    with pytest.raises(ConnectionError):
+        family_cache.mark_changed(FAMILY)
