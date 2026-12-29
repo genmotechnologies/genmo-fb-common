@@ -1,5 +1,6 @@
 """FC-06 ownership helpers, against the fake family-service in tests/family_fake.py."""
 
+import json
 from unittest.mock import MagicMock
 
 import httpx
@@ -16,6 +17,8 @@ from genmo_fb_common.ownership import (
     NotYourChild,
     ensure_parent_permission,
     ensure_self_or_own_child,
+    family_is_away,
+    family_unavailable_response,
     fetch_family_context,
     get_family_context,
 )
@@ -237,3 +240,27 @@ class TestParentPermission:
         raw.bank_customer_id = None
         with pytest.raises(NotAuthenticated):
             ensure_parent_permission(raw, "approve")
+
+
+class TestAFamilyServiceThatIsAway:
+    """G-050: a middleware tells "could not ask" from "asked, and refused"."""
+
+    @pytest.mark.parametrize(
+        "status, away",
+        [(401, False), (403, False), (404, False), (429, True), (500, True)],
+    )
+    def test_an_answer(self, status, away):
+        response = httpx.Response(status, request=httpx.Request("GET", "http://family"))
+        with pytest.raises(httpx.HTTPStatusError) as raised:
+            response.raise_for_status()
+        assert family_is_away(raised.value) is away
+
+    def test_no_answer(self):
+        assert family_is_away(httpx.ConnectError("refused"))
+        assert family_is_away(httpx.ReadTimeout("slow"))
+
+    def test_the_middlewares_503_names_the_cause(self):
+        response = family_unavailable_response()
+        assert response.status_code == 503
+        body = json.loads(response.content)
+        assert body["code"] == "FAMILY_UNAVAILABLE" and body["detail"]

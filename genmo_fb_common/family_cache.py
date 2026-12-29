@@ -20,11 +20,17 @@ every service runs already, hears it and notes the time for that family and that
 If the consumer is down the old limit applies: an answer is used for at most `TTL` seconds.
 The consumer and the web workers must share the "default" cache (Redis, not the in-memory
 cache).
+
+While the cache is away nothing is remembered and family-service is asked every time: its
+answer is as good, and "Redis is down" is not "family-service is away" (G-050).
 """
 
 import time
 
+import structlog
 from django.core.cache import cache
+
+logger = structlog.get_logger(__name__)
 
 TTL = 60  # seconds an answer is used when nothing changes
 KEY_PREFIX = "genmo:family-changed:"
@@ -46,6 +52,14 @@ def _mark(who) -> str:
 
 def get(key: str, bank_customer_id):
     """The answer kept under `key`, or None when there is none or the family changed since."""
+    try:
+        return _get(key, bank_customer_id)
+    except Exception as error:  # noqa: BLE001 - whatever the cache's trouble is
+        logger.warning("family_cache_unavailable", error=type(error).__name__)
+        return None
+
+
+def _get(key: str, bank_customer_id):
     mine = _mark(bank_customer_id)
     found = cache.get_many([key, mine])
     kept = found.get(key)
@@ -65,19 +79,22 @@ def put(key: str, value, bank_customer_id, family_id, asked_at: float, ttl: int 
     happens while family-service answers is not missed). `family_id` is None for a customer
     with no family: joining one makes the entry stale through `bank_customer_id`.
     """
-    cache.set(
-        key,
-        {
-            "value": value,
-            "family_id": str(family_id) if family_id else None,
-            "asked_at": asked_at,
-        },
-        min(ttl, MARK_SECONDS),
-    )
+    entry = {
+        "value": value,
+        "family_id": str(family_id) if family_id else None,
+        "asked_at": asked_at,
+    }
+    try:
+        cache.set(key, entry, min(ttl, MARK_SECONDS))
+    except Exception as error:  # noqa: BLE001
+        logger.warning("family_cache_unavailable", error=type(error).__name__)
 
 
 def mark_changed(*who) -> None:
-    """Everything remembered so far about these families and customers is stale."""
+    """
+    Everything remembered so far about these families and customers is stale. Raises when it
+    can't be noted: the consumer then gets the event again, it is not lost.
+    """
     at = now()
     marks = {_mark(one): at for one in who if one}
     if marks:

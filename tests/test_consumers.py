@@ -3,11 +3,22 @@ Idempotent consumers (FC-03): the same event delivered twice acts once.
 """
 
 import json
+import os
+import uuid
+from unittest.mock import MagicMock, patch
 
+import pika
 import pytest
 
-from genmo_fb_common import schemas
-from genmo_fb_common.consumers import handle_once, parse_event
+from genmo_fb_common import consumers, schemas
+from genmo_fb_common.consumers import (
+    declare_dead_queue_kombu,
+    handle_once,
+    keep_dead,
+    parse_event,
+    refuse,
+    refuse_kombu,
+)
 from genmo_fb_common.outbox.models import ProcessedEvent
 from tests.helpers import widget
 
@@ -89,3 +100,142 @@ def test_parse_event_checks_the_schema(widgets):
     bad["data"] = {"wrong": 1}
     with pytest.raises(schemas.EventSchemaError):
         parse_event(bad)
+
+
+class TestNoEventIsLost:
+    """G-125: once more, then the dead-letter queue; never dropped."""
+
+    @pytest.fixture
+    def broker(self):
+        with patch.object(consumers.events, "get_rabbitmq_connection") as connect:
+            yield connect.return_value
+
+    @pytest.fixture(autouse=True)
+    def no_waiting(self):
+        with patch.object(consumers.time, "sleep"):
+            yield
+
+    def _pika(self, redelivered):
+        channel = MagicMock()
+        method = MagicMock(
+            delivery_tag=7, redelivered=redelivered, routing_key="widget.made"
+        )
+        return channel, method
+
+    def test_the_first_failure_goes_back_to_the_queue(self, broker):
+        channel, method = self._pika(redelivered=False)
+
+        assert refuse(channel, method, b"{}", "q", "KeyError") == "retried"
+
+        channel.basic_nack.assert_called_once_with(delivery_tag=7, requeue=True)
+        assert not channel.basic_ack.called and not broker.channel.called
+
+    def test_the_second_is_kept_then_acknowledged(self, broker):
+        channel, method = self._pika(redelivered=True)
+        kept = broker.channel.return_value
+        kept.basic_publish.side_effect = lambda **_: (
+            channel.basic_ack.assert_not_called()
+        )
+
+        assert refuse(channel, method, b'{"a": 1}', "q", "KeyError") == "dead"
+
+        channel.basic_ack.assert_called_once_with(delivery_tag=7)
+        kept.confirm_delivery.assert_called_once()
+        kept.queue_declare.assert_called_once_with(queue="q.dead", durable=True)
+        sent = kept.basic_publish.call_args.kwargs
+        assert (sent["exchange"], sent["routing_key"]) == ("", "q.dead")
+        assert sent["body"] == b'{"a": 1}' and sent["mandatory"] is True
+        assert sent["properties"].delivery_mode == 2
+        assert sent["properties"].headers["original_routing_key"] == "widget.made"
+        assert sent["properties"].headers["reason"] == "KeyError"
+        broker.close.assert_called_once()
+
+    def test_what_no_retry_can_fix_is_kept_at_once(self, broker):
+        channel, method = self._pika(redelivered=False)
+
+        assert refuse(channel, method, b"x", "q", "not JSON", retry=False) == "dead"
+
+        assert not channel.basic_nack.called
+
+    def test_one_that_cannot_be_kept_goes_back(self, broker):
+        broker.channel.return_value.basic_publish.side_effect = OSError("gone")
+        channel, method = self._pika(redelivered=True)
+
+        assert refuse(channel, method, b"{}", "q", "KeyError") == "put_back"
+
+        channel.basic_nack.assert_called_once_with(delivery_tag=7, requeue=True)
+        assert not channel.basic_ack.called
+
+    def _kombu(self, redelivered):
+        return MagicMock(
+            body='{"a": 1}',
+            delivery_info={"redelivered": redelivered, "routing_key": "widget.made"},
+        )
+
+    def test_a_kombu_message_too(self, broker):
+        first, second = self._kombu(False), self._kombu(True)
+
+        assert refuse_kombu(first, "q", "KeyError") == "retried"
+        assert refuse_kombu(second, "q", "KeyError") == "dead"
+
+        first.requeue.assert_called_once()
+        assert not first.ack.called and not second.requeue.called
+        second.ack.assert_called_once()
+        sent = broker.channel.return_value.basic_publish.call_args.kwargs
+        assert sent["body"] == '{"a": 1}'
+
+    def test_a_kombu_consumer_makes_the_dead_queue_at_start(self):
+        connection = MagicMock()
+
+        with patch("kombu.Queue") as queue:
+            declare_dead_queue_kombu(connection, "q")
+
+        queue.assert_called_once_with("q.dead", durable=True)
+        queue.return_value.bind.assert_called_once_with(connection.default_channel)
+        queue.return_value.bind.return_value.declare.assert_called_once_with()
+
+
+    def test_a_task_that_gave_up_keeps_the_event_it_has(self, broker):
+        keep_dead("q", {"event_id": "e1"}, "widget.made", "KeyError")
+
+        sent = broker.channel.return_value.basic_publish.call_args.kwargs
+        assert json.loads(sent["body"]) == {"event_id": "e1"}
+
+    def test_the_event_is_not_in_the_log(self, broker):
+        with patch.object(consumers, "logger") as log:
+            keep_dead("q", {"name": "Sami"}, "widget.made", "KeyError")
+
+        assert "Sami" not in str(log.mock_calls)
+
+
+@pytest.mark.skipif(
+    not os.environ.get("GFC_TEST_RABBITMQ_URL"),
+    reason="GFC_TEST_RABBITMQ_URL is not set",
+)
+def test_a_poison_message_ends_in_the_real_dead_queue(settings):
+    url = settings.CELERY_BROKER_URL = os.environ["GFC_TEST_RABBITMQ_URL"]
+    queue = f"gfc-test-{uuid.uuid4().hex[:8]}"
+    connection = pika.BlockingConnection(pika.URLParameters(url))
+    channel = connection.channel()
+    try:
+        channel.queue_declare(queue=queue, durable=True)
+        channel.basic_publish("", queue, b'{"poison": true}')
+        outcomes = []
+        for method, _props, body in channel.consume(queue, inactivity_timeout=5):
+            if method is None:
+                break
+            outcomes.append(refuse(channel, method, body, queue, "Poison"))
+            if len(outcomes) == 2:
+                break
+        assert outcomes == ["retried", "dead"]
+        _, props, body = channel.basic_get(f"{queue}.dead", auto_ack=True)
+        assert body == b'{"poison": true}'
+        assert props.headers["original_routing_key"] == queue
+        channel.cancel()
+        assert (
+            channel.queue_declare(queue=queue, passive=True).method.message_count == 0
+        )
+    finally:
+        for name in (queue, f"{queue}.dead"):
+            channel.queue_delete(queue=name)
+        connection.close()

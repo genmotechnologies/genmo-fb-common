@@ -12,6 +12,10 @@ event into a refusal:
     2. `JwtAuthMiddleware` asks the cache (`is_ended`) after it verified the token and answers
        401 SESSION_ENDED. One cache read per request; identity-service is not called.
 
+A refresh ends the access token it replaces, not the session (G-021): identity-service says so
+with `user.session.refreshed`, which carries the hash of the old token. The same consumer keeps
+it (`mark_replaced`) and the middleware answers 401 TOKEN_REPLACED for that one token.
+
 The same process also hears that a family changed, and makes the service forget what it
 remembered of that family (genmo_fb_common.family_cache, G-028).
 
@@ -34,6 +38,7 @@ a session ended at identity-service is noticed when its token expires, applies f
 moment. If the consumer is down the event waits in its queue and is applied when it is back.
 """
 
+import hashlib
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -44,7 +49,11 @@ from django.core.cache import caches
 logger = structlog.get_logger(__name__)
 
 EVENT_TYPE = "user.session.ended"
+REFRESHED_EVENT_TYPE = "user.session.refreshed"
 KEY_PREFIX = "genmo:session-ended:"
+REPLACED_PREFIX = "genmo:token-replaced:"
+ENDED = "ended"
+REPLACED = "replaced"
 DEFAULT_ACCESS_TOKEN_SECONDS = 15 * 60
 
 
@@ -86,6 +95,52 @@ def mark_ended(session_id: str, ended_at=None) -> bool:
     return True
 
 
+def token_hash(token: str) -> str:
+    """How a token is named in `user.session.refreshed` and in the cache: never as itself."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def mark_replaced(replaced_token_hash: str, refreshed_at=None) -> bool:
+    """
+    Remember that a refresh replaced this access token. Returns False when the token has
+    expired by now, so nothing is stored.
+    """
+    now = datetime.now(timezone.utc)
+    keep = _keep_seconds(_parse_time(refreshed_at) if refreshed_at else None, now)
+    if keep <= 0:
+        return False
+    _cache().set(f"{REPLACED_PREFIX}{replaced_token_hash}", 1, timeout=keep)
+    return True
+
+
+def cache_keys(session_id: str, token: str) -> tuple:
+    """
+    (ended, replaced): the cache keys that hold a value when the token must be refused. For
+    a caller that reads other keys in the same trip (the gateway); others use `refusal`.
+    """
+    return _key(session_id), f"{REPLACED_PREFIX}{token_hash(token)}"
+
+
+def refusal(session_id: str, token: str) -> Optional[str]:
+    """
+    Why a genuine token is no longer good: ENDED (its session), REPLACED (by a refresh) or
+    None. One cache read for both. An unreadable cache answers None.
+    """
+    if not getattr(settings, "GENMO_SESSION_REVOCATION", True):
+        return None
+    ended, replaced = cache_keys(session_id, token)
+    try:
+        found = _cache().get_many([ended, replaced])
+    except (
+        Exception
+    ) as exc:  # noqa: BLE001 - the cache being down must not stop every request
+        logger.warning("session_revocation_cache_unreadable", error=str(exc))
+        return None
+    if ended in found:
+        return ENDED
+    return REPLACED if replaced in found else None
+
+
 def is_ended(session_id: str) -> bool:
     """True when the session is known to have ended. An unreadable cache answers False."""
     if not getattr(settings, "GENMO_SESSION_REVOCATION", True):
@@ -105,5 +160,17 @@ def handle_session_ended(event) -> bool:
     stored = mark_ended(data["session_id"], data.get("ended_at"))
     logger.info(
         "session_revoked", session_id=data["session_id"], event_id=event.event_id
+    )
+    return stored
+
+
+def handle_session_refreshed(event) -> bool:
+    """The consumer's handler for one `user.session.refreshed` event."""
+    data = event.data
+    stored = mark_replaced(data["replaced_token_hash"], data.get("refreshed_at"))
+    logger.info(
+        "session_token_replaced",
+        session_id=data["session_id"],
+        event_id=event.event_id,
     )
     return stored

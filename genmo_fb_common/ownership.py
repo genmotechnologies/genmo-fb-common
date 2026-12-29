@@ -31,6 +31,7 @@ from typing import Optional
 import httpx
 import structlog
 from django.conf import settings
+from django.http import JsonResponse
 from rest_framework import status
 from rest_framework.exceptions import APIException, NotAuthenticated, PermissionDenied
 
@@ -254,6 +255,30 @@ def get_family_context(request) -> FamilyContext:
     context = fetch_family_context(token, caller) if caller and token else EMPTY
     setattr(raw, _REQUEST_ATTR, context)
     return context
+
+
+def family_is_away(exc: Exception) -> bool:
+    """
+    Does this error of a family-service call mean that it could not answer (G-050)? False
+    when it did answer: it does not accept this caller, or knows no family for them.
+    """
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code not in (401, 403, 404)
+    return True
+
+
+def family_unavailable_response() -> JsonResponse:
+    """
+    The 503 of FamilyUnavailable for a middleware, which cannot raise it: the caller's role
+    is not known, so the request is neither allowed nor refused as "not a parent" (G-050).
+    """
+    return JsonResponse(
+        {
+            "detail": MESSAGES.text(FamilyUnavailable.message_key),
+            "code": FamilyUnavailable.default_code,
+        },
+        status=status.HTTP_503_SERVICE_UNAVAILABLE,
+    )
 
 
 def ensure_self_or_own_child(

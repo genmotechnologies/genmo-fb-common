@@ -2,7 +2,7 @@
   "event_type": "chore.instance.declined",
   "version": 1,
   "source_service": "chores-service",
-  "description": "CH-08: a parent sent the chore back for a redo (the child can resubmit). The backlog's name; chore.instance.rejected carries the same data while consumers still read it.",
+  "description": "CH-08: a parent sent the chore back for a redo (the child can resubmit).",
   "data": {
     "type": "object",
     "required": [
