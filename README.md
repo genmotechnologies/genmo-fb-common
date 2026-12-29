@@ -101,6 +101,46 @@ real-broker outbox test (bus down, then up: delivered once).
 `timestamp` is the old name of `occurred_at`. It is still sent for one release and
 `parse_event` accepts either, so a publisher and its consumers can be upgraded separately.
 
+### No event is lost (G-125)
+
+An event a consumer cannot handle goes back to its queue once; when it fails again it is kept in
+the durable queue `<queue>.dead`, with the headers `original_routing_key`, `reason` and
+`failed_at`, never dropped. In a pika consumer:
+
+```python
+from genmo_fb_common.consumers import declare_dead_queue, refuse
+
+declare_dead_queue(channel, QUEUE)          # at start
+...
+except json.JSONDecodeError:                # no retry can fix it
+    refuse(channel, method, body, QUEUE, "not JSON", retry=False)
+except Exception as error:
+    refuse(channel, method, body, QUEUE, type(error).__name__)
+```
+
+`declare_dead_queue_kombu(connection, QUEUE)` and `refuse_kombu(message, QUEUE, reason)` are the
+same for kombu, and `keep_dead(QUEUE, event,
+routing_key, reason)` is for a Celery task that has used its retries. Watch the length of the
+`.dead` queues: an event there needs somebody to look at it and to move it back to its queue. It
+holds the event as it came, so treat the queue as customer data.
+
+### Errors (G-126)
+
+Every error answer has one body, `{"error": {code, message, retryable, request_id}}`:
+
+```python
+MIDDLEWARE = [
+    ...,
+    "genmo_fb_common.middleware.RequestIDMiddleware",
+    "genmo_fb_common.errors.ErrorBodyMiddleware",
+    ...,
+]
+```
+
+The keys the answer had (`detail`, the fields of a validation error) stay beside `error`. To
+read another service's error use `error_code(body)` and `error_message(body)` from
+`genmo_fb_common.errors`; they take the old bodies too.
+
 ### Bank configuration (FC-09)
 The bank's currency, time zone and languages come from settings, never from code.
 
