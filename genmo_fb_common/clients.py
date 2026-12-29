@@ -9,6 +9,7 @@ from urllib.parse import urljoin
 import httpx
 import structlog
 
+from genmo_fb_common.errors import error_code
 from genmo_fb_common.exceptions import ServiceUnavailableError
 from genmo_fb_common.middleware import get_current_request_id
 from genmo_fb_common.tracing import outgoing_traceparent
@@ -25,17 +26,14 @@ NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 def _error_code(response: "httpx.Response") -> Optional[str]:
     """
     The machine-readable code of another service's error answer, for the log: the
-    platform's `{"error": {"code": ...}}` body, or a flat `{"code": ...}`. Never the
+    platform's `{"error": {"code": ...}}` body, or an older one (see errors.py). Never the
     message and never the rest of the body. None when the answer has no such code.
     """
     try:
         body = response.json()
     except ValueError:
         return None
-    if not isinstance(body, dict):
-        return None
-    error = body.get("error")
-    code = error.get("code") if isinstance(error, dict) else body.get("code")
+    code = error_code(body)
     # a code is a short token; anything else is not one and is not logged
     if isinstance(code, str) and len(code) <= 64 and code.replace("_", "").isalnum():
         return code
