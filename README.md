@@ -205,6 +205,10 @@ DRF permission classes (`genmo_fb_common.permissions`): `IsParent`, `IsChild`,
 | `503 FAMILY_UNAVAILABLE` | family-service unreachable: a child can't be confirmed, so nothing is shown |
 | `401` | no signed-in caller |
 
+A service's own family middleware asks family-service itself. `family_is_away(error)` says whether
+an error of that call means "could not answer" (and not "no family"); the middleware then returns
+`family_unavailable_response()`, the same `503 FAMILY_UNAVAILABLE`, instead of a 403 (G-050).
+
 ### Token validation (FC-05)
 `JwtAuthMiddleware` checks the caller's GenMo access token inside the service, with
 identity-service's public key only (RS256): signature, expiry, issuer and audience. It makes
