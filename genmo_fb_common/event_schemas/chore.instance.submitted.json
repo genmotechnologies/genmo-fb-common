@@ -43,6 +43,14 @@
       },
       "has_photo_proof": {
         "type": "boolean"
+      },
+      "parent_bank_customer_ids": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": "The child's parents, when the publisher knows them all; without it a consumer asks family-service."
       }
     },
     "additionalProperties": false

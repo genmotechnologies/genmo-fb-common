@@ -25,6 +25,18 @@
           "null"
         ],
         "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?$"
+      },
+      "child_bank_customer_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "parent_bank_customer_id": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The parent who made the rule and pays it."
+      },
+      "child_name": {
+        "type": "string"
       }
     },
     "additionalProperties": false
@@ -33,7 +45,10 @@
     {
       "rule_id": "6f1b6c64-6d38-4f9e-8e60-0f1f1b0e8f11",
       "family_id": "6f1b6c64-6d38-4f9e-8e60-0f1f1b0e8f11",
-      "next_payout_at": "2026-10-22T09:30:00Z"
+      "next_payout_at": "2026-10-22T09:30:00Z",
+      "child_bank_customer_id": "CUST-C1",
+      "parent_bank_customer_id": "CUST-P1",
+      "child_name": "Sami"
     }
   ]
 }

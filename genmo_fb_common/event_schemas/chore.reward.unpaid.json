@@ -1,0 +1,87 @@
+{
+  "event_type": "chore.reward.unpaid",
+  "version": 1,
+  "source_service": "chores-service",
+  "description": "An approved chore's money reward was not paid: it failed, or its outcome is not known yet (G-075).",
+  "data": {
+    "type": "object",
+    "required": [
+      "instance_id",
+      "chore_id",
+      "chore_title",
+      "family_id",
+      "child_bank_customer_id",
+      "parent_bank_customer_id",
+      "reward_status",
+      "reward_amount",
+      "reward_currency",
+      "failure_reason"
+    ],
+    "properties": {
+      "instance_id": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
+      },
+      "chore_id": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
+      },
+      "chore_title": {
+        "type": "string"
+      },
+      "family_id": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
+      },
+      "child_bank_customer_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "parent_bank_customer_id": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The parent who approved the chore and pays the reward."
+      },
+      "reward_status": {
+        "type": "string",
+        "enum": [
+          "failed",
+          "pending"
+        ]
+      },
+      "reward_amount": {
+        "type": "string",
+        "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+      },
+      "reward_currency": {
+        "type": "string",
+        "pattern": "^[A-Z]{3}$"
+      },
+      "failure_reason": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "will_retry": {
+        "type": "boolean",
+        "description": "True: the payment is tried again by itself."
+      }
+    },
+    "additionalProperties": false
+  },
+  "examples": [
+    {
+      "instance_id": "6f1b6c64-6d38-4f9e-8e60-0f1f1b0e8f11",
+      "chore_id": "6f1b6c64-6d38-4f9e-8e60-0f1f1b0e8f11",
+      "chore_title": "Mow the lawn",
+      "family_id": "6f1b6c64-6d38-4f9e-8e60-0f1f1b0e8f11",
+      "child_bank_customer_id": "CUST-C1",
+      "parent_bank_customer_id": "CUST-P1",
+      "reward_status": "failed",
+      "reward_amount": "20.00",
+      "reward_currency": "MRU",
+      "failure_reason": "INSUFFICIENT_FUNDS"
+    }
+  ]
+}

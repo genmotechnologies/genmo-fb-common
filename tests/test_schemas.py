@@ -67,7 +67,10 @@ def test_the_field_names_one_event_uses_are_the_ones_its_consumers_read():
 
 
 def test_a_chore_sent_back_has_the_backlogs_declined_and_the_old_rejected():
-    """CH-08 (COM-031): chore.instance.declined is the backlog's name; rejected stays."""
+    """
+    CH-08 (COM-031): chore.instance.declined is the backlog's name; rejected is no longer
+    published (G-076) but one that waits in a queue is still read.
+    """
     declined = schemas.get_schema("chore.instance.declined")["data"]
     rejected = schemas.get_schema("chore.instance.rejected")["data"]
     assert declined == rejected
@@ -318,3 +321,55 @@ def test_a_channel_change_names_no_card():
         "card.controls.updated",
         schemas.get_schema("card.controls.updated")["examples"][1],
     )
+
+
+@pytest.mark.parametrize(
+    "event_type",
+    [
+        "chore.instance.submitted",
+        "chore.instance.expired",
+        "goal.created",
+        "money_request.created",
+        "limits.exceeded",
+    ],
+)
+def test_events_for_the_parents_may_name_them(event_type):
+    """G-074, G-223: notification-service reads the parents' ids when they are there."""
+    data = schemas.get_schema(event_type)["data"]
+    assert "parent_bank_customer_ids" in data["properties"]
+    assert "parent_bank_customer_ids" not in data["required"]
+    event = schemas.example_event(event_type, parent_bank_customer_ids=["CUST-P1"])
+    schemas.validate(event)
+
+
+@pytest.mark.parametrize("change", ["updated", "paused", "resumed", "deleted"])
+def test_a_rule_change_may_say_whose_rule_it_is(change):
+    """G-069; optional, so one from an older pocket-money-service is still valid."""
+    event = schemas.example_event(f"pocket_money.rule.{change}")
+    schemas.validate(event)
+    for field in ("child_bank_customer_id", "parent_bank_customer_id", "child_name"):
+        del event["data"][field]
+    schemas.validate(event)
+
+
+def test_a_completed_transfer_may_carry_the_callers_key_and_reference():
+    """G-051"""
+    schemas.validate(
+        schemas.example_event("transfer.completed", idempotency_key="k", reference=None)
+    )
+
+
+def test_an_unpaid_reward_names_the_chore_and_the_parent():
+    """G-075"""
+    required = schemas.get_schema("chore.reward.unpaid")["data"]["required"]
+    assert {"chore_title", "parent_bank_customer_id", "reward_status"} <= set(required)
+
+
+def test_a_refresh_event_carries_a_hash_never_a_token():
+    """G-021"""
+    with pytest.raises(schemas.EventSchemaError):
+        schemas.validate(
+            schemas.example_event(
+                "user.session.refreshed", replaced_token_hash="eyJhbGciOi.x.y"
+            )
+        )

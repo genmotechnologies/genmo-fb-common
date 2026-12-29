@@ -2,7 +2,7 @@
   "event_type": "chore.instance.rejected",
   "version": 1,
   "source_service": "chores-service",
-  "description": "A parent sent a chore back.",
+  "description": "The old name of chore.instance.declined, with the same data. No service publishes it any more (G-076); the schema stays for messages still in a queue.",
   "data": {
     "type": "object",
     "required": [
