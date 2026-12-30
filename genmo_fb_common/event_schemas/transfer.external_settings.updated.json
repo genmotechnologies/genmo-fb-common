@@ -1,0 +1,130 @@
+{
+  "event_type": "transfer.external_settings.updated",
+  "version": 1,
+  "source_service": "transfer-service",
+  "description": "G-054 (TR-08, BPM-067): a parent changed a child's transfers outside the family (on or off, the most one transfer may be, the approval rule). Sent only when something changed; `previous` is what applied before (the bank's default if the parents had set nothing).",
+  "data": {
+    "type": "object",
+    "required": [
+      "family_id",
+      "child_bank_customer_id",
+      "updated_by_bank_customer_id",
+      "settings",
+      "previous",
+      "changed_at"
+    ],
+    "properties": {
+      "family_id": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
+      },
+      "child_bank_customer_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "updated_by_bank_customer_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "settings": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "max_amount",
+          "approval_mode",
+          "approval_above"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "max_amount": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9]+(\\.[0-9]+)?$"
+          },
+          "approval_mode": {
+            "type": "string",
+            "enum": [
+              "off",
+              "always",
+              "above"
+            ]
+          },
+          "approval_above": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9]+(\\.[0-9]+)?$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "previous": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "max_amount",
+          "approval_mode",
+          "approval_above"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "max_amount": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9]+(\\.[0-9]+)?$"
+          },
+          "approval_mode": {
+            "type": "string",
+            "enum": [
+              "off",
+              "always",
+              "above"
+            ]
+          },
+          "approval_above": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9]+(\\.[0-9]+)?$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "changed_at": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "additionalProperties": false
+  },
+  "examples": [
+    {
+      "family_id": "6f1b6c64-6d38-4f9e-8e60-0f1f1b0e8f11",
+      "child_bank_customer_id": "CUST-C1",
+      "updated_by_bank_customer_id": "CUST-P1",
+      "settings": {
+        "enabled": true,
+        "max_amount": "2000.00",
+        "approval_mode": "above",
+        "approval_above": "500.00"
+      },
+      "previous": {
+        "enabled": false,
+        "max_amount": null,
+        "approval_mode": "off",
+        "approval_above": null
+      },
+      "changed_at": "2026-12-31T10:00:00+00:00"
+    }
+  ]
+}
