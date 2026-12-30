@@ -2,7 +2,7 @@
   "event_type": "bank.card.status_changed",
   "version": 1,
   "source_service": "bank-adapter-service",
-  "description": "A card was blocked, unblocked, cancelled or replaced.",
+  "description": "A card was activated (a physical card arrived), blocked, unblocked, cancelled or replaced.",
   "data": {
     "type": "object",
     "required": [
@@ -40,6 +40,7 @@
       "change": {
         "type": "string",
         "enum": [
+          "activated",
           "blocked",
           "unblocked",
           "cancelled",
