@@ -5,7 +5,7 @@ Shared library for GenMo Family Banking platform. This is a pip-installable Pyth
 ## Installation
 ```bash
 # From GitHub (recommended for services). Always pin a release tag, never main.
-pip install git+https://github.com/genmotechnologies/genmo-fb-common.git@v1.13.0
+pip install git+https://github.com/genmotechnologies/genmo-fb-common.git@v1.14.0
 
 # For local development (editable mode)
 pip install -e /path/to/genmo-fb-common
@@ -123,6 +123,49 @@ same for kombu, and `keep_dead(QUEUE, event,
 routing_key, reason)` is for a Celery task that has used its retries. Watch the length of the
 `.dead` queues: an event there needs somebody to look at it and to move it back to its queue. It
 holds the event as it came, so treat the queue as customer data.
+
+**A whole consumer.** A service that has none yet needs only a management command:
+
+```python
+from genmo_fb_common.consumers import consume
+
+consume("chores-service.family-events", {"family.deleted": clean_up})     # clean_up(event)
+```
+
+It binds the queue, makes its `.dead` queue, and treats a failure as above. When the database
+or the broker is away the process ends with the event unanswered, so run it with a restart policy.
+
+### Somebody left the family (G-130)
+
+`family.member.removed` and `family.deleted` mean that every service closes its own rows of that
+member or family. `family_departure.Departure` reads both events and finds the rows:
+
+```python
+from genmo_fb_common.family_departure import EVENT_KEYS, Departure
+
+def clean_up(event):
+    left = Departure.of(event.event_type, event.data)      # .by, .at, .whole_family
+    left.rows(Chore.objects.all(), "assigned_to_bank_customer_id").update(is_active=False)
+```
+
+The model needs `family_id` and `created_at`: a row made after the departure is left alone, so an
+event that comes late does not undo what a child who came back to the family has now.
+
+### Old events are deleted (G-131)
+
+The tables of `genmo_fb_common.outbox` would only grow. `publish_outbox` deletes old rows when it
+starts and then once a day; `manage.py purge_events` does it by hand. A setting or an environment
+variable says how long they are kept, 0 is for ever:
+
+| Name | Default | What |
+|---|---|---|
+| `GENMO_OUTBOX_KEEP_DAYS` | 30 | an event, after it was sent. One still waiting is never deleted |
+| `GENMO_PROCESSED_EVENT_KEEP_DAYS` | 90 | the id of a handled event. Longer than a dead letter may wait |
+
+### Amounts in a request (G-221)
+
+`genmo_fb_common.serializers.StrictDecimalField` is a `DecimalField` that takes a decimal string
+(`"10.50"`) and refuses a JSON number, which may have lost digits on the way.
 
 ### Errors (G-126)
 
