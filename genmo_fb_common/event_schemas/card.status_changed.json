@@ -1,0 +1,95 @@
+{
+  "event_type": "card.status_changed",
+  "version": 1,
+  "source_service": "card-service",
+  "description": "The bank itself changed a family's card (blocked, unblocked, cancelled, replaced, activated) and card-service applied it (G-201). A change GenMo asked for has its own event.",
+  "data": {
+    "type": "object",
+    "required": [
+      "card_id",
+      "bank_card_id",
+      "family_id",
+      "child_member_id",
+      "child_bank_customer_id",
+      "change",
+      "new_status",
+      "reason",
+      "occurred_at"
+    ],
+    "properties": {
+      "card_id": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
+      },
+      "bank_card_id": {
+        "type": "string"
+      },
+      "family_id": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
+      },
+      "child_member_id": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
+      },
+      "child_bank_customer_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "change": {
+        "type": "string",
+        "enum": [
+          "activated",
+          "blocked",
+          "unblocked",
+          "cancelled",
+          "replaced"
+        ]
+      },
+      "new_status": {
+        "type": "string",
+        "enum": [
+          "active",
+          "blocked",
+          "cancelled"
+        ]
+      },
+      "reason": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "customer_request",
+          "suspected_fraud",
+          "lost",
+          "stolen",
+          "damaged",
+          "expiring",
+          "expired",
+          "closed",
+          "other",
+          null
+        ]
+      },
+      "occurred_at": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?$"
+      }
+    },
+    "additionalProperties": false
+  },
+  "examples": [
+    {
+      "card_id": "6f1b6c64-6d38-4f9e-8e60-0f1f1b0e8f11",
+      "bank_card_id": "CRD-1",
+      "family_id": "6f1b6c64-6d38-4f9e-8e60-0f1f1b0e8f11",
+      "child_member_id": "6f1b6c64-6d38-4f9e-8e60-0f1f1b0e8f11",
+      "child_bank_customer_id": "CUST-C1",
+      "change": "blocked",
+      "new_status": "blocked",
+      "reason": "suspected_fraud",
+      "occurred_at": "2026-12-31T09:30:00Z"
+    }
+  ]
+}

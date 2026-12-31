@@ -26,15 +26,25 @@ and moves it back when the cause is fixed.
 
 `retry=False` skips the second try, for a message no retry can fix (not JSON). An outage (the
 database is away) is not a failure of the event: put it back without counting, as before.
+
+A whole consumer, for a service that has none yet:
+
+    consume("chores-service.family-events", {"family.deleted": clean_up})
 """
 
 import json
 import time
-from typing import Callable, Optional, Union
+from typing import Callable, Dict, Optional, Union
 
 import pika
 import structlog
-from django.db import IntegrityError, transaction
+from django.db import (
+    IntegrityError,
+    InterfaceError,
+    OperationalError,
+    close_old_connections,
+    transaction,
+)
 
 from . import events, schemas
 
@@ -204,3 +214,57 @@ def refuse_kombu(message, queue: str, reason: str, retry: bool = True) -> str:
         message.delivery_info.get("routing_key"),
         reason,
     )
+
+
+def consume(
+    queue: str,
+    handlers: Dict[str, Callable],
+    max_messages: Optional[int] = None,
+    connection=None,
+) -> int:
+    """
+    Hear the event types in `handlers` ({event_type: handler(event)}) on `queue` until stopped
+    (or after `max_messages`, for tests). Returns how many messages were handled.
+
+    A message that is not a valid event is kept in `<queue>.dead`; one whose handler fails is
+    tried once more and then kept there (G-125). When the database or the broker is away the
+    process ends with the message unacknowledged, so it is delivered again after the restart.
+    """
+    connection = connection or events.get_rabbitmq_connection()
+    handled = 0
+    try:
+        channel = connection.channel()
+        channel.exchange_declare(
+            exchange=events.EXCHANGE, exchange_type="topic", durable=True
+        )
+        channel.queue_declare(queue=queue, durable=True)
+        declare_dead_queue(channel, queue)
+        for event_type in handlers:
+            channel.queue_bind(
+                queue=queue, exchange=events.EXCHANGE, routing_key=event_type
+            )
+        channel.basic_qos(prefetch_count=1)
+        for method, _properties, body in channel.consume(queue):
+            close_old_connections()  # one the database dropped while it was quiet
+            try:
+                event = parse_event(body)
+                handler = handlers.get(event.event_type)
+                if handler is not None:
+                    handler(event)
+            except schemas.EventSchemaError as error:
+                logger.error("event_refused", queue=queue, error=str(error))
+                refuse(channel, method, body, queue, "not a valid event", retry=False)
+            except (OperationalError, InterfaceError):
+                raise
+            except Exception as error:  # noqa: BLE001 - kept, never dropped
+                # PL9: the kind of error, not its text (it may name a customer)
+                logger.error("event_failed", queue=queue, error=type(error).__name__)
+                refuse(channel, method, body, queue, type(error).__name__)
+            else:
+                channel.basic_ack(method.delivery_tag)
+            handled += 1
+            if max_messages is not None and handled >= max_messages:
+                break
+    finally:
+        connection.close()
+    return handled

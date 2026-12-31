@@ -35,3 +35,5 @@ class ProcessedEvent(models.Model):
                 fields=["consumer", "event_id"], name="gfc_processed_once"
             )
         ]
+        # G-131: the purge finds the old ones by it
+        indexes = [models.Index(fields=["processed_at"], name="gfc_processed_at")]

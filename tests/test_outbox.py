@@ -3,15 +3,17 @@ The outbox (FC-02): an event is written with its change, and sent later, once, e
 message bus was down when the change happened.
 """
 
+import uuid
 from datetime import timedelta
 
 import pytest
+from django.core.management import call_command
 from django.db import transaction
 from django.utils import timezone
 
 from genmo_fb_common import events
-from genmo_fb_common.outbox.models import OutboxEvent
-from genmo_fb_common.outbox.service import publish_pending
+from genmo_fb_common.outbox.models import OutboxEvent, ProcessedEvent
+from genmo_fb_common.outbox.service import publish_pending, purge_old
 
 pytestmark = pytest.mark.django_db
 
@@ -141,3 +143,66 @@ def test_the_command_runs_one_round(widgets, monkeypatch):
 def test_publish_event_async_now_goes_through_the_outbox(widgets):
     events.publish_event_async("widget.made", {"widget_id": "w-9"}, "widget-service")
     assert OutboxEvent.objects.get().payload["data"] == {"widget_id": "w-9"}
+
+
+# --- old events (G-131) ---------------------------------------------------------------
+
+
+def aged(widgets, days, sent=True):
+    enqueue(widgets)
+    row = OutboxEvent.objects.latest("created_at")
+    moment = timezone.now() - timedelta(days=days)
+    OutboxEvent.objects.filter(pk=row.pk).update(
+        created_at=moment, published_at=moment if sent else None
+    )
+    return row.pk
+
+
+def handled(days):
+    row = ProcessedEvent.objects.create(consumer="c", event_id=uuid.uuid4())
+    ProcessedEvent.objects.filter(pk=row.pk).update(
+        processed_at=timezone.now() - timedelta(days=days)
+    )
+    return row.pk
+
+
+def test_old_events_are_deleted_but_never_one_that_was_not_sent(widgets, settings):
+    settings.GENMO_OUTBOX_KEEP_DAYS, settings.GENMO_PROCESSED_EVENT_KEEP_DAYS = 30, 90
+    aged(widgets, 31)
+    kept = {aged(widgets, 29), aged(widgets, 400, sent=False)}
+    handled(91)
+    recent = handled(89)
+    assert purge_old() == {"outbox": 1, "processed_events": 1}
+    assert set(OutboxEvent.objects.values_list("pk", flat=True)) == kept
+    assert ProcessedEvent.objects.get().pk == recent
+
+
+def test_zero_days_keeps_everything(widgets, settings):
+    settings.GENMO_OUTBOX_KEEP_DAYS, settings.GENMO_PROCESSED_EVENT_KEEP_DAYS = 0, 0
+    aged(widgets, 4000)
+    handled(4000)
+    assert purge_old() == {"outbox": 0, "processed_events": 0}
+
+
+def test_more_than_one_batch_is_deleted(widgets, settings, monkeypatch):
+    settings.GENMO_OUTBOX_KEEP_DAYS = 30
+    monkeypatch.setattr("genmo_fb_common.outbox.service.PURGE_BATCH", 2)
+    for _ in range(5):
+        aged(widgets, 31)
+    assert purge_old()["outbox"] == 5
+
+
+def test_a_round_deletes_a_limited_number(widgets, settings, monkeypatch):
+    settings.GENMO_OUTBOX_KEEP_DAYS = 30
+    monkeypatch.setattr("genmo_fb_common.outbox.service.PURGE_BATCH", 2)
+    for _ in range(5):
+        aged(widgets, 31)
+    assert [purge_old(1)["outbox"] for _ in range(4)] == [2, 2, 1, 0]
+
+
+def test_the_command_says_how_many(widgets, settings, capsys):
+    settings.GENMO_OUTBOX_KEEP_DAYS = 30
+    aged(widgets, 31)
+    call_command("purge_events")
+    assert OutboxEvent.objects.count() == 0
+    assert "1" in capsys.readouterr().out

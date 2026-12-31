@@ -1,18 +1,21 @@
 """The outbox (FC-02): write an event with the change, send it afterwards, keep trying."""
 
+import os
 from datetime import timedelta
 
 import structlog
+from django.conf import settings
 from django.db import connection, transaction
 from django.utils import timezone
 
 from .. import events
-from .models import OutboxEvent
+from .models import OutboxEvent, ProcessedEvent
 
 logger = structlog.get_logger(__name__)
 
 BACKOFF_SECONDS = 5
 MAX_BACKOFF_SECONDS = 300
+PURGE_BATCH = 1000
 
 
 def enqueue(payload: "events.EventPayload") -> str:
@@ -72,3 +75,60 @@ def publish_pending(limit: int = 100, send=None) -> dict:
             sent += 1
     waiting = OutboxEvent.objects.filter(published_at__isnull=True).count()
     return {"sent": sent, "failed": failed, "waiting": waiting}
+
+
+def _keep_days(name: str, default: int) -> int:
+    """The Django setting `name`, else the environment variable, else the default."""
+    value = getattr(settings, name, None)
+    if value in (None, ""):
+        value = os.getenv(name)
+    return default if value in (None, "") else int(value)
+
+
+def _delete_in_batches(queryset, most: int | None) -> int:
+    """PURGE_BATCH rows at a time, so no statement is huge; at most `most` batches."""
+    total = batches = 0
+    while most is None or batches < most:
+        batches += 1
+        ids = list(queryset.values_list("pk", flat=True)[:PURGE_BATCH])
+        if not ids:
+            return total
+        queryset.model.objects.filter(pk__in=ids).delete()
+        total += len(ids)
+    return total
+
+
+def purge_old(most: int | None = None) -> dict:
+    """
+    G-131: delete what these tables no longer need, or they only grow. `publish_outbox` does it
+    once a day; `manage.py purge_events` does it by hand.
+
+    - A sent event GENMO_OUTBOX_KEEP_DAYS (30) after it was sent. One still waiting is never
+      deleted, however old.
+    - The id of a handled event GENMO_PROCESSED_EVENT_KEEP_DAYS (90) after it was handled: a
+      repeat that old does not come. Keep it longer than a dead letter may wait.
+
+    0 keeps them for ever. With `most` it stops after so many batches of each table; what is
+    left is for the next call.
+    """
+    now = timezone.now()
+    done = {"outbox": 0, "processed_events": 0}
+    outbox_days = _keep_days("GENMO_OUTBOX_KEEP_DAYS", 30)
+    if outbox_days > 0:
+        done["outbox"] = _delete_in_batches(
+            OutboxEvent.objects.filter(
+                published_at__lt=now - timedelta(days=outbox_days)
+            ),
+            most,
+        )
+    processed_days = _keep_days("GENMO_PROCESSED_EVENT_KEEP_DAYS", 90)
+    if processed_days > 0:
+        done["processed_events"] = _delete_in_batches(
+            ProcessedEvent.objects.filter(
+                processed_at__lt=now - timedelta(days=processed_days)
+            ),
+            most,
+        )
+    if any(done.values()):
+        logger.info("old_events_purged", **done)
+    return done

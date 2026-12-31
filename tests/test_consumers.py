@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 
 import pika
 import pytest
+from django.db import OperationalError
 
 from genmo_fb_common import consumers, schemas
 from genmo_fb_common.consumers import (
@@ -194,7 +195,6 @@ class TestNoEventIsLost:
         queue.return_value.bind.assert_called_once_with(connection.default_channel)
         queue.return_value.bind.return_value.declare.assert_called_once_with()
 
-
     def test_a_task_that_gave_up_keeps_the_event_it_has(self, broker):
         keep_dead("q", {"event_id": "e1"}, "widget.made", "KeyError")
 
@@ -239,3 +239,61 @@ def test_a_poison_message_ends_in_the_real_dead_queue(settings):
         for name in (queue, f"{queue}.dead"):
             channel.queue_delete(queue=name)
         connection.close()
+
+
+# --- a whole consumer (G-130) ---------------------------------------------------------
+
+
+def broker(*bodies, redelivered=False):
+    connection = MagicMock()
+    connection.channel.return_value.consume.return_value = [
+        (
+            MagicMock(delivery_tag=n, redelivered=redelivered, routing_key="widget"),
+            None,
+            body,
+        )
+        for n, body in enumerate(bodies, 1)
+    ]
+    return connection, connection.channel.return_value
+
+
+def test_consume_binds_its_events_and_hands_them_to_their_handler(widgets):
+    connection, channel = broker(json.dumps(widget().to_dict()))
+    seen = []
+    assert consumers.consume("q", {"widget.made": seen.append}, 1, connection) == 1
+    assert [e.event_type for e in seen] == ["widget.made"]
+    channel.queue_bind.assert_called_once_with(
+        queue="q", exchange="genmo.events", routing_key="widget.made"
+    )
+    channel.basic_ack.assert_called_once_with(1)
+    connection.close.assert_called_once()
+
+
+def test_consume_keeps_aside_what_is_not_an_event_and_goes_on(widgets):
+    connection, channel = broker("not json", json.dumps(widget().to_dict()))
+    seen = []
+    with patch("genmo_fb_common.consumers.keep_dead") as keep:
+        consumers.consume("q", {"widget.made": seen.append}, 2, connection)
+    assert keep.call_count == 1 and len(seen) == 1
+
+
+@pytest.mark.parametrize("redelivered, kept", [(False, 0), (True, 1)])
+def test_consume_tries_a_failed_event_once_more(widgets, redelivered, kept):
+    connection, channel = broker(
+        json.dumps(widget().to_dict()), redelivered=redelivered
+    )
+    handler = MagicMock(side_effect=ValueError("bad"))
+    with patch("genmo_fb_common.consumers.keep_dead") as keep:
+        consumers.consume("q", {"widget.made": handler}, 1, connection)
+    assert keep.call_count == kept
+    assert channel.basic_nack.call_count == 1 - kept
+
+
+def test_consume_stops_with_the_event_unanswered_when_the_database_is_away(widgets):
+    connection, channel = broker(json.dumps(widget().to_dict()))
+    handler = MagicMock(side_effect=OperationalError("gone"))
+    with pytest.raises(OperationalError):
+        consumers.consume("q", {"widget.made": handler}, 1, connection)
+    channel.basic_ack.assert_not_called()
+    channel.basic_nack.assert_not_called()
+    connection.close.assert_called_once()
