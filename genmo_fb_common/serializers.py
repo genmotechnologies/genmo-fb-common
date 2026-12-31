@@ -2,7 +2,22 @@
 Base serializers for GenMo services.
 """
 
+from decimal import Decimal
+
 from rest_framework import serializers
+
+
+class StrictDecimalField(serializers.DecimalField):
+    """
+    An amount of money as this API takes it: a string ("10.50"). A JSON number is refused with
+    400 (G-221): 10.5 has been a float on its way here, and a float does not hold money
+    exactly. DRF's own field takes it.
+    """
+
+    def to_internal_value(self, data):
+        if not isinstance(data, (str, Decimal)):
+            self.fail("invalid")
+        return super().to_internal_value(data)
 
 
 class BaseModelSerializer(serializers.ModelSerializer):
